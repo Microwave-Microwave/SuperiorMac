@@ -998,3 +998,52 @@ kbd.mac-kbd {
   display: inline-block;
   animation: pulseRec 1.1s ease-in-out infinite;
 }
+
+/* Master Service On/Off Pill & Spinner */
+.mac-master-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin: 0 2px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--mac-border);
+  background: var(--mac-card);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.mac-master-pill.paused {
+  border-color: var(--mac-orange);
+  background: var(--mac-badge-orange-bg, rgba(255, 149, 0, 0.12));
+}
+
+.mac-master-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.mac-paused-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--mac-orange);
+  background: var(--mac-badge-orange-bg, rgba(255, 149, 0, 0.12));
+  color: var(--mac-text);
+  font-size: 12.5px;
+}
+
+@keyframes macSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.mac-spin {
+  animation: macSpin 0.85s linear infinite;
+}

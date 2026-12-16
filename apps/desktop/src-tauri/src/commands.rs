@@ -122,7 +122,7 @@ pub fn is_multitouch_active(state: State<'_, AppState>) -> bool {
 // --- Core & Config ---
 
 fn sync_app_runtime(app: &AppHandle, cfg: &SuperiorMacConfig) {
-    let spot_on = cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.cursor_spotlight_enabled;
+    let spot_on = cfg.is_active(ModuleId::MouseCursor) && cfg.input.cursor_spotlight_enabled;
     let _ = crate::overlays::set_cursor_spotlight(app, spot_on, cfg.input.cursor_spotlight_radius);
     crate::sync_app_shortcuts(app, cfg);
 }
@@ -141,20 +141,32 @@ pub fn set_module_enabled(
 ) -> Result<ModuleStatus, String> {
     let status = state.engine.set_module_enabled(&id, enabled).map_err(err_str)?;
     let cfg = state.engine.get_config();
+    let active = cfg.general.master_enabled && enabled;
     match status.id.as_str() {
         "notch_hub" => {
-            let _ = crate::overlays::set_notch_visible(&app, enabled);
+            let _ = crate::overlays::set_notch_visible(&app, active);
         }
         "widget_dock" => {
-            let _ = crate::overlays::set_widget_dock_visible(&app, enabled);
+            let _ = crate::overlays::set_widget_dock_visible(&app, active);
         }
         "file_shelf" => {
-            let _ = crate::overlays::set_file_shelf_visible(&app, enabled);
+            let _ = crate::overlays::set_file_shelf_visible(&app, active);
         }
         _ => {}
     }
     sync_app_runtime(&app, &cfg);
     Ok(status)
+}
+
+#[tauri::command]
+pub fn set_master_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<SuperiorMacConfig, String> {
+    let updated = state.engine.set_master_enabled(enabled).map_err(err_str)?;
+    crate::sync_master_service_overlays(&app, &updated);
+    Ok(updated)
 }
 
 #[tauri::command]

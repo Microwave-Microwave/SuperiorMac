@@ -179,7 +179,7 @@ pub fn sync_app_shortcuts(app: &AppHandle, cfg: &SuperiorMacConfig) {
     for old in reg.drain(..) {
         let _ = gs.unregister(old);
     }
-    if !cfg.is_enabled(ModuleId::AppShortcuts) {
+    if !cfg.is_active(ModuleId::AppShortcuts) {
         return;
     }
     for binding in &cfg.app_shortcuts {
@@ -187,6 +187,30 @@ pub fn sync_app_shortcuts(app: &AppHandle, cfg: &SuperiorMacConfig) {
             if gs.register(sc).is_ok() {
                 reg.push(sc);
             }
+        }
+    }
+}
+
+/// Applies the master SuperiorMac On/Off switch immediately to all floating overlays, hotkeys, and tray.
+pub fn sync_master_service_overlays(app: &AppHandle, cfg: &SuperiorMacConfig) {
+    let master = cfg.general.master_enabled;
+    sync_app_shortcuts(app, cfg);
+    let _ = overlays::set_notch_visible(app, master && cfg.is_enabled(ModuleId::NotchHub));
+    let _ = overlays::set_widget_dock_visible(app, master && cfg.is_enabled(ModuleId::WidgetDock));
+    if !master {
+        let _ = overlays::set_file_shelf_visible(app, false);
+        let _ = overlays::hide_command_bar(app);
+        let _ = overlays::set_cursor_spotlight(app, false, cfg.input.cursor_spotlight_radius);
+        let _ = overlays::set_dimming_shade(app, 0);
+        if let Some(tray) = app.tray_by_id("superiormac-tray") {
+            let _ = tray.set_title(Some("⌘ Paused"));
+        }
+    } else {
+        if cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.cursor_spotlight_enabled {
+            let _ = overlays::set_cursor_spotlight(app, true, cfg.input.cursor_spotlight_radius);
+        }
+        if let Some(tray) = app.tray_by_id("superiormac-tray") {
+            let _ = tray.set_title(Some("⌘"));
         }
     }
 }
@@ -211,6 +235,9 @@ pub fn run() {
                         return;
                     }
                     let cfg = shortcut_engine.get_config();
+                    if !cfg.general.master_enabled {
+                        return;
+                    }
                     if shortcut.matches(Modifiers::ALT, Code::Space)
                         && cfg.is_enabled(ModuleId::CommandBar)
                     {
@@ -324,11 +351,11 @@ pub fn run() {
             sync_app_shortcuts(app.handle(), &cfg);
 
             // Spawn enabled floating macOS overlays immediately on launch + 60Hz native cursor loop
-            let _ = overlays::ensure_notch_window(app.handle(), cfg.is_enabled(ModuleId::NotchHub));
-            if cfg.is_enabled(ModuleId::WidgetDock) {
+            let _ = overlays::ensure_notch_window(app.handle(), cfg.is_active(ModuleId::NotchHub));
+            if cfg.is_active(ModuleId::WidgetDock) {
                 let _ = overlays::set_widget_dock_visible(app.handle(), true);
             }
-            if cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.cursor_spotlight_enabled {
+            if cfg.is_active(ModuleId::MouseCursor) && cfg.input.cursor_spotlight_enabled {
                 let _ = overlays::set_cursor_spotlight(
                     app.handle(),
                     true,
@@ -339,6 +366,17 @@ pub fn run() {
 
             // Native macOS menu bar tray icon with live stats & quick actions
             let show_item = MenuItem::with_id(app, "show", "Open SuperiorMac", true, None::<&str>)?;
+            let master_item = MenuItem::with_id(
+                app,
+                "toggle_master",
+                if cfg.general.master_enabled {
+                    "Pause All SuperiorMac Services"
+                } else {
+                    "Resume All SuperiorMac Services"
+                },
+                true,
+                None::<&str>,
+            )?;
             let cmd_item = MenuItem::with_id(app, "cmd", "Command Bar (⌥Space)", true, None::<&str>)?;
             let notch_item = MenuItem::with_id(app, "notch", "Toggle Notch Hub Overlay", true, None::<&str>)?;
             let dock_item = MenuItem::with_id(app, "dock", "Toggle Widget Dock", true, None::<&str>)?;
@@ -346,11 +384,13 @@ pub fn run() {
             let awake_item = MenuItem::with_id(app, "awake", "Keep Awake (60m)", true, None::<&str>)?;
             let shield_item = MenuItem::with_id(app, "shield", "Toggle Screen Share Shield", true, None::<&str>)?;
             let pomo_item = MenuItem::with_id(app, "pomodoro", "Start 25m Pomodoro", true, None::<&str>)?;
+            let update_item = MenuItem::with_id(app, "check_updates", "Check for Updates…", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit SuperiorMac", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
                 &[
                     &show_item,
+                    &master_item,
                     &cmd_item,
                     &notch_item,
                     &dock_item,
@@ -358,18 +398,32 @@ pub fn run() {
                     &awake_item,
                     &shield_item,
                     &pomo_item,
+                    &update_item,
                     &quit_item,
                 ],
             )?;
 
             let te = Arc::clone(&tray_engine);
+            let master_item_handle = master_item.clone();
             let _tray = TrayIconBuilder::with_id("superiormac-tray")
-                .title("⌘")
+                .title(if cfg.general.master_enabled { "⌘" } else { "⌘ Paused" })
                 .tooltip("SuperiorMac — Open-Source macOS Utility Suite")
                 .menu(&menu)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => {
                         let _ = show_or_recreate_main_window(app);
+                    }
+                    "toggle_master" => {
+                        let next = !te.get_config().general.master_enabled;
+                        if let Ok(updated) = te.set_master_enabled(next) {
+                            sync_master_service_overlays(app, &updated);
+                            let _ = master_item_handle.set_text(if next {
+                                "Pause All SuperiorMac Services"
+                            } else {
+                                "Resume All SuperiorMac Services"
+                            });
+                            let _ = app.emit("app:master-changed", next);
+                        }
                     }
                     "cmd" => {
                         let _ = overlays::toggle_command_bar(app);
@@ -401,6 +455,11 @@ pub fn run() {
                     "pomodoro" => {
                         let _ = te.run_action("timer.pomodoro");
                     }
+                    "check_updates" => {
+                        if let Some(w) = show_or_recreate_main_window(app) {
+                            let _ = w.emit("app:check-updates", ());
+                        }
+                    }
                     "quit" => {
                         app.exit(0);
                     }
@@ -415,6 +474,10 @@ pub fn run() {
                 std::thread::sleep(std::time::Duration::from_secs(3));
                 let cfg = stats_eng.get_config();
                 if let Some(tray) = stats_app.tray_by_id("superiormac-tray") {
+                    if !cfg.general.master_enabled {
+                        let _ = tray.set_title(Some("⌘ Paused"));
+                        continue;
+                    }
                     if !cfg.is_enabled(ModuleId::MenuBar) {
                         let _ = tray.set_title(Some("⌘"));
                         continue;
@@ -462,6 +525,7 @@ pub fn run() {
             commands::is_multitouch_active,
             commands::list_modules,
             commands::set_module_enabled,
+            commands::set_master_enabled,
             commands::get_config,
             commands::get_config_toml,
             commands::update_config_toml,

@@ -117,25 +117,28 @@ impl SuperiorMacEngine {
 
     fn from_parts(config: SuperiorMacConfig, storage: Storage) -> Self {
         let default_w = config.window_manager.scrolling_default_width_pct;
+        let master = config.general.master_enabled;
         let event_flags = sm_macos::events::EventTapFlags {
-            keyboard_sounds: Arc::new(AtomicBool::new(config.is_enabled(ModuleId::KeyboardSounds))),
+            keyboard_sounds: Arc::new(AtomicBool::new(config.is_active(ModuleId::KeyboardSounds))),
             mouse_click_sounds: Arc::new(AtomicBool::new(
-                config.keyboard_sounds.include_mouse_clicks,
+                master && config.keyboard_sounds.include_mouse_clicks,
             )),
-            text_snippets: Arc::new(AtomicBool::new(config.is_enabled(ModuleId::TextSnippets))),
+            text_snippets: Arc::new(AtomicBool::new(config.is_active(ModuleId::TextSnippets))),
             smooth_mouse_scroll: Arc::new(AtomicBool::new(
-                config.is_enabled(ModuleId::MouseCursor) && config.input.smooth_mouse_scroll,
+                config.is_active(ModuleId::MouseCursor) && config.input.smooth_mouse_scroll,
             )),
             reverse_mouse_scroll: Arc::new(AtomicBool::new(
-                config.is_enabled(ModuleId::MouseCursor) && config.input.reverse_mouse_scroll,
+                config.is_active(ModuleId::MouseCursor) && config.input.reverse_mouse_scroll,
             )),
         };
         let multitouch_flags = sm_macos::multitouch::MultitouchFlags {
             middle_click: Arc::new(AtomicBool::new(
-                config.is_enabled(ModuleId::MiddleClick) || config.input.three_finger_middle_click,
+                master
+                    && (config.is_enabled(ModuleId::MiddleClick)
+                        || config.input.three_finger_middle_click),
             )),
             gestures_enabled: Arc::new(AtomicBool::new(
-                config.is_enabled(ModuleId::TrackpadGestures),
+                config.is_active(ModuleId::TrackpadGestures),
             )),
             right_edge_volume: Arc::new(AtomicBool::new(config.input.gesture_right_edge_volume)),
             left_edge_brightness: Arc::new(AtomicBool::new(
@@ -167,31 +170,34 @@ impl SuperiorMacEngine {
     }
 
     fn sync_runtime_flags(&self, cfg: &SuperiorMacConfig) {
+        let master = cfg.general.master_enabled;
         self.event_flags
             .keyboard_sounds
-            .store(cfg.is_enabled(ModuleId::KeyboardSounds), Ordering::Relaxed);
+            .store(cfg.is_active(ModuleId::KeyboardSounds), Ordering::Relaxed);
         self.event_flags
             .mouse_click_sounds
-            .store(cfg.keyboard_sounds.include_mouse_clicks, Ordering::Relaxed);
+            .store(master && cfg.keyboard_sounds.include_mouse_clicks, Ordering::Relaxed);
         self.event_flags
             .text_snippets
-            .store(cfg.is_enabled(ModuleId::TextSnippets), Ordering::Relaxed);
+            .store(cfg.is_active(ModuleId::TextSnippets), Ordering::Relaxed);
         self.event_flags.smooth_mouse_scroll.store(
-            cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.smooth_mouse_scroll,
+            cfg.is_active(ModuleId::MouseCursor) && cfg.input.smooth_mouse_scroll,
             Ordering::Relaxed,
         );
         self.event_flags.reverse_mouse_scroll.store(
-            cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.reverse_mouse_scroll,
+            cfg.is_active(ModuleId::MouseCursor) && cfg.input.reverse_mouse_scroll,
             Ordering::Relaxed,
         );
 
         self.multitouch_flags.middle_click.store(
-            cfg.is_enabled(ModuleId::MiddleClick) || cfg.input.three_finger_middle_click,
+            master
+                && (cfg.is_enabled(ModuleId::MiddleClick)
+                    || cfg.input.three_finger_middle_click),
             Ordering::Relaxed,
         );
         self.multitouch_flags
             .gestures_enabled
-            .store(cfg.is_enabled(ModuleId::TrackpadGestures), Ordering::Relaxed);
+            .store(cfg.is_active(ModuleId::TrackpadGestures), Ordering::Relaxed);
         self.multitouch_flags
             .right_edge_volume
             .store(cfg.input.gesture_right_edge_volume, Ordering::Relaxed);
@@ -204,6 +210,23 @@ impl SuperiorMacEngine {
         self.multitouch_flags
             .top_right_mute
             .store(cfg.input.gesture_top_right_mute, Ordering::Relaxed);
+    }
+
+    /// Master switch that pauses or resumes all SuperiorMac background hooks, sounds, and daemons
+    /// while preserving each individual module's saved toggle state.
+    pub fn set_master_enabled(&self, enabled: bool) -> Result<SuperiorMacConfig> {
+        let cfg = {
+            let mut guard = self.config.write().unwrap_or_else(|e| e.into_inner());
+            guard.general.master_enabled = enabled;
+            guard.save()?;
+            guard.clone()
+        };
+        self.sync_runtime_flags(&cfg);
+        if !enabled {
+            self.focus_sound.stop();
+            let _ = self.stop_keep_awake();
+        }
+        Ok(cfg)
     }
 
     /// Starts all real macOS background engines for the desktop app:
@@ -223,6 +246,9 @@ impl SuperiorMacEngine {
             tap_active_flag,
             move |keycode, ch, is_up, is_repeat| {
                 let cfg = cfg_arc.read().unwrap_or_else(|e| e.into_inner()).clone();
+                if !cfg.general.master_enabled {
+                    return;
+                }
                 if cfg.is_enabled(ModuleId::KeyboardSounds)
                     && !is_repeat
                     && (!is_up || cfg.keyboard_sounds.play_key_up)
@@ -296,6 +322,9 @@ impl SuperiorMacEngine {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(6));
                 let cfg = power_engine.get_config();
+                if !cfg.general.master_enabled {
+                    continue;
+                }
 
                 // Media Auto Pause (ONLY pauses Apple Music/Spotify while a browser video plays — NEVER pauses the browser!)
                 if cfg.is_enabled(ModuleId::NotchHub) && cfg.notch_hub.media_auto_pause {
@@ -748,8 +777,8 @@ impl SuperiorMacEngine {
     // --- Clipboard History (with Password Manager Exclusion) ---
 
     pub fn poll_clipboard_once(&self) -> Result<Option<ClipboardEntry>> {
-        let cfg = self.config.read().unwrap().clone();
-        if !cfg.is_enabled(ModuleId::ClipboardHistory) {
+        let cfg = self.config.read().unwrap_or_else(|e| e.into_inner()).clone();
+        if !cfg.is_active(ModuleId::ClipboardHistory) {
             return Ok(None);
         }
         if cfg.clipboard.skip_concealed && sm_macos::clipboard::is_clipboard_concealed() {

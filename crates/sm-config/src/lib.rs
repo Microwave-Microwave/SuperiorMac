@@ -225,9 +225,15 @@ pub struct SuperiorMacConfig {
     pub mcp: McpConfig,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
+    #[serde(default = "default_true")]
+    pub master_enabled: bool,
     pub launch_at_login: bool,
     pub theme: String, // "system" | "light" | "dark"
     pub accent_color: String,
@@ -240,6 +246,7 @@ pub struct GeneralConfig {
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
+            master_enabled: true,
             launch_at_login: false,
             theme: "system".to_string(),
             accent_color: "blue".to_string(),
@@ -598,6 +605,11 @@ impl SuperiorMacConfig {
 
     pub fn is_enabled(&self, module: ModuleId) -> bool {
         self.modules.get(module.id()).copied().unwrap_or(false)
+    }
+
+    /// Returns `true` only when BOTH the master SuperiorMac switch AND the individual module are enabled.
+    pub fn is_active(&self, module: ModuleId) -> bool {
+        self.general.master_enabled && self.is_enabled(module)
     }
 
     pub fn set_enabled(&mut self, module: ModuleId, enabled: bool) {

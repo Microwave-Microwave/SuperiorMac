@@ -13,6 +13,7 @@ export interface AppShortcutBinding {
 
 export interface SuperiorMacConfig {
   general: {
+    master_enabled: boolean;
     launch_at_login: boolean;
     theme: "system" | "light" | "dark";
     accent_color: string;

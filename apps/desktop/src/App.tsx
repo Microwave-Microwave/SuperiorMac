@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { ArrowDownToLine, Command, Moon, Search, Sun } from "lucide-react";
+import { ArrowDownToLine, Command, Moon, RefreshCw, Search, Sun } from "lucide-react";
 import { api, isTauriRuntime } from "./api";
-import { CleanModeOverlay, CommandBarModal } from "./components/MacControls";
+import { CleanModeOverlay, CommandBarModal, MacSwitch } from "./components/MacControls";
 import { MacToolIcon } from "./components/ToolIcons";
 import { UpdateModal } from "./components/UpdateModal";
 import { CaptureFilesPage } from "./pages/CaptureFilesPage";
@@ -72,6 +72,7 @@ export default function App() {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const lastUpdateCheckRef = useRef<number>(0);
   const [highlightedModule, setHighlightedModule] = useState<{ id: string; nonce: number } | null>(
     null
   );
@@ -180,16 +181,17 @@ export default function App() {
 
   const checkForUpdates = useCallback(
     async (silent: boolean) => {
+      lastUpdateCheckRef.current = Date.now();
       setCheckingUpdates(true);
       try {
         const info = await api.checkForUpdates();
         setUpdateInfo(info);
         if (!silent) {
-          showToast(
-            info.update_available
-              ? `Update v${info.latest_version} is available`
-              : `SuperiorMac v${info.current_version} is up to date`
-          );
+          if (info.update_available) {
+            setUpdateModalOpen(true);
+          } else {
+            showToast(`SuperiorMac v${info.current_version} is up to date`);
+          }
         }
       } catch (e) {
         if (!silent) showToast(`Update check failed: ${String(e)}`);
@@ -205,13 +207,24 @@ export default function App() {
     loadConfigAndModules();
     refreshTelemetry();
     const id = setInterval(refreshTelemetry, 5000);
-    // Silent non-blocking GitHub Releases check shortly after startup
+    // Silent GitHub Releases check shortly after launch, then every 10 minutes
     const updTimer = window.setTimeout(() => {
       checkForUpdates(true);
     }, 2500);
+    const updInterval = window.setInterval(() => {
+      checkForUpdates(true);
+    }, 10 * 60 * 1000);
+    const onFocus = () => {
+      if (Date.now() - lastUpdateCheckRef.current > 60_000) {
+        checkForUpdates(true);
+      }
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
       clearInterval(id);
       window.clearTimeout(updTimer);
+      window.clearInterval(updInterval);
+      window.removeEventListener("focus", onFocus);
     };
   }, [loadConfigAndModules, refreshTelemetry, checkForUpdates]);
 
@@ -226,18 +239,31 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Listen for global hotkey deep-navigation events (e.g. ⌘⇧V -> Clipboard History)
+  // Listen for global hotkey & menu bar events (e.g. ⌘⇧V -> Clipboard History, Tray -> Check Updates)
   useEffect(() => {
     if (!isTauriRuntime()) return;
-    const unlistenPromise = listen<[string, string]>("app:navigate", (ev) => {
+    const unlistenNav = listen<[string, string]>("app:navigate", (ev) => {
       if (Array.isArray(ev.payload) && ev.payload.length === 2) {
         navigateToModule(ev.payload[0], ev.payload[1]);
       }
     });
+    const unlistenUpd = listen("app:check-updates", () => {
+      setUpdateModalOpen(true);
+      checkForUpdates(true);
+    });
+    const unlistenMaster = listen<boolean>("app:master-changed", (ev) => {
+      const enabled = Boolean(ev.payload);
+      setConfig((prev) =>
+        prev ? { ...prev, general: { ...prev.general, master_enabled: enabled } } : prev
+      );
+      showToast(enabled ? "SuperiorMac services resumed" : "SuperiorMac services paused");
+    });
     return () => {
-      unlistenPromise.then((fn) => fn()).catch(() => {});
+      unlistenNav.then((fn) => fn()).catch(() => {});
+      unlistenUpd.then((fn) => fn()).catch(() => {});
+      unlistenMaster.then((fn) => fn()).catch(() => {});
     };
-  }, [navigateToModule]);
+  }, [navigateToModule, checkForUpdates, showToast]);
 
   const persistConfig = useCallback(
     async (updater: (prev: SuperiorMacConfig) => SuperiorMacConfig, toastMsg?: string) => {
@@ -277,6 +303,31 @@ export default function App() {
     }
     showToast(`Switched to ${next === "dark" ? "Dark" : "Light"} Mode (saved)`);
   }, [theme, config, showToast]);
+
+  const masterEnabled = config?.general.master_enabled ?? true;
+
+  const handleToggleMaster = useCallback(
+    async (enabled: boolean) => {
+      setConfig((prev) =>
+        prev ? { ...prev, general: { ...prev.general, master_enabled: enabled } } : prev
+      );
+      try {
+        const saved = await api.setMasterEnabled(enabled);
+        setConfig(saved);
+        showToast(
+          enabled
+            ? "SuperiorMac services active"
+            : "SuperiorMac paused — overlays & hotkeys suspended"
+        );
+      } catch (e) {
+        setConfig((prev) =>
+          prev ? { ...prev, general: { ...prev.general, master_enabled: !enabled } } : prev
+        );
+        showToast(`Failed to toggle SuperiorMac: ${String(e)}`);
+      }
+    },
+    [showToast]
+  );
 
   const handleToggleModule = useCallback(
     async (id: string, enabled: boolean) => {
@@ -333,6 +384,35 @@ export default function App() {
               v{appVersion} · GPLv3
             </div>
           </div>
+        </div>
+
+        <div className={`mac-master-pill ${masterEnabled ? "active" : "paused"}`}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+            <span
+              className="mac-master-dot"
+              style={{ background: masterEnabled ? "var(--mac-green)" : "var(--mac-orange)" }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.2 }}>
+                {masterEnabled ? "Service Active" : "Service Paused"}
+              </div>
+              <div
+                style={{
+                  fontSize: 10.5,
+                  color: "var(--mac-text-secondary)",
+                  lineHeight: 1.2,
+                  marginTop: 1,
+                }}
+              >
+                {masterEnabled ? "All enabled tools on" : "All tools suspended"}
+              </div>
+            </div>
+          </div>
+          <MacSwitch
+            checked={masterEnabled}
+            onChange={handleToggleMaster}
+            label="Toggle all SuperiorMac services"
+          />
         </div>
 
         <div className="mac-sidebar-search">
@@ -405,13 +485,24 @@ export default function App() {
           </div>
 
           <div className="mac-toolbar-actions">
-            {updateInfo?.update_available && (
+            {updateInfo?.update_available ? (
               <button
                 type="button"
                 className="mac-btn primary"
                 onClick={() => setUpdateModalOpen(true)}
               >
                 <ArrowDownToLine size={12} /> Update v{updateInfo.latest_version}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="mac-btn"
+                disabled={checkingUpdates}
+                title="Check GitHub Releases for a new version (also checks automatically every 10 min)"
+                onClick={() => checkForUpdates(false)}
+              >
+                <RefreshCw size={12} className={checkingUpdates ? "mac-spin" : undefined} />
+                {checkingUpdates ? "Checking…" : "Check Updates"}
               </button>
             )}
             <button type="button" className="mac-btn" onClick={() => setCmdOpen(true)}>
@@ -430,6 +521,21 @@ export default function App() {
         </header>
 
         <div className="mac-content">
+          {!masterEnabled && (
+            <div className="mac-paused-banner">
+              <div>
+                <strong>SuperiorMac is paused.</strong> Overlays, hotkeys, sounds, and background
+                watchers are suspended; your individual tool toggles are preserved.
+              </div>
+              <button
+                type="button"
+                className="mac-btn primary"
+                onClick={() => handleToggleMaster(true)}
+              >
+                Resume
+              </button>
+            </div>
+          )}
           {page === "overview" && (
             <OverviewPage
               modules={modules}

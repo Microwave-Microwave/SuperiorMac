@@ -102,6 +102,7 @@ function defaultPreviewConfig(): SuperiorMacConfig {
   }
   return {
     general: {
+      master_enabled: true,
       launch_at_login: false,
       theme: "light",
       accent_color: "blue",
@@ -251,6 +252,12 @@ export const api = {
       savePreviewConfig(previewState.config);
       const def = PREVIEW_MODULES_DEF.find((x) => x.id === id)!;
       return { ...def, enabled };
+    }),
+  setMasterEnabled: (enabled: boolean) =>
+    call<SuperiorMacConfig>("set_master_enabled", { enabled }, () => {
+      previewState.config.general.master_enabled = enabled;
+      savePreviewConfig(previewState.config);
+      return structuredClone(previewState.config);
     }),
   getConfigToml: () =>
     call<string>(
