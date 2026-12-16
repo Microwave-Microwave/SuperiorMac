@@ -18,7 +18,7 @@ Downloads the latest release, verifies `SHA256SUMS.txt`, installs to `/Applicati
 Download `SuperiorMac-macos-arm64.dmg` from [Releases](https://github.com/Microwave-Microwave/SuperiorMac/releases/latest):
 
 <p align="center">
-  <img src="docs/install.gif" alt="Download DMG, drag SuperiorMac to Applications, open" width="760" />
+  <img src="docs/install.png" alt="1. Download SuperiorMac-macos-arm64.dmg, 2. Drag to Applications, 3. Run xattr command" width="840" />
 </p>
 
 On macOS Sequoia+, approve the unsigned build in **System Settings → Privacy & Security → Open Anyway**, or run:

@@ -59,7 +59,7 @@ jobs:
             Download **`SuperiorMac-macos-arm64.dmg`** below *(ignore `.zip` and `SHA256SUMS.txt` — those are for the in-app updater)*.
 
             <p align="center">
-              <img src="https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/docs/install.gif" alt="Download SuperiorMac-macos-arm64.dmg, drag to Applications, then open" width="720" />
+              <img src="https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/docs/install.png" alt="1. Download SuperiorMac-macos-arm64.dmg, 2. Drag to Applications, 3. Run xattr command" width="840" />
             </p>
 
             On macOS Sequoia+, approve the unsigned build in **System Settings → Privacy & Security → Open Anyway**, or run:
