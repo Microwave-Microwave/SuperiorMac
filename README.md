@@ -4,11 +4,13 @@ Open-source macOS utility suite built with Rust and Tauri.
 
 ## Install
 
-1. Download `SuperiorMac-macos-arm64.dmg` from [Releases](https://github.com/Microwave-Microwave/SuperiorMac/releases/latest).
-2. Open the `.dmg` and drag **SuperiorMac** into **Applications**.
-3. Because builds are unsigned, on first launch right-click **SuperiorMac** → **Open** (or run `xattr -dr com.apple.quarantine /Applications/SuperiorMac.app`).
+Download `SuperiorMac-macos-arm64.dmg` from [Releases](https://github.com/Microwave-Microwave/SuperiorMac/releases/latest):
 
-Updates download from GitHub Releases inside the app and verify against `SHA256SUMS.txt`.
+<p align="center">
+  <img src="docs/install.gif" alt="Download DMG, drag SuperiorMac to Applications, right-click and Open" width="760" />
+</p>
+
+Unsigned builds also open via `xattr -dr com.apple.quarantine /Applications/SuperiorMac.app`. In-app updates pull from GitHub Releases and verify against `SHA256SUMS.txt`.
 
 ## Tools (30)
 
