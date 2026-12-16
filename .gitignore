@@ -1,0 +1,25 @@
+# Reference DMG (never tracked; clean-room implementation)
+*.dmg
+
+# Rust / Cargo
+/target
+**/target
+Cargo.lock.bak
+**/*.rs.bk
+
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+*.local
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+*.xcuserstate
+
+# Runtime data / local DBs
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
