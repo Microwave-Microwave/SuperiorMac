@@ -43,3 +43,6 @@ sm-storage = { path = "crates/sm-storage" }
 sm-macos = { path = "crates/sm-macos" }
 sm-modules = { path = "crates/sm-modules" }
 sm-mcp = { path = "crates/sm-mcp" }
+
+[profile.release]
+strip = true
