@@ -45,7 +45,28 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body: |
+            ### Easiest Install (no macOS warning)
+
+            Paste in **Terminal**:
+
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/install.sh | bash
+            ```
+
+            ### Manual Install
+
+            Download **`SuperiorMac-macos-arm64.dmg`** below *(ignore `.zip` and `SHA256SUMS.txt` — those are for the in-app updater)*.
+
+            <p align="center">
+              <img src="https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/docs/install.gif" alt="Download SuperiorMac-macos-arm64.dmg, drag to Applications, then open" width="720" />
+            </p>
+
+            On macOS Sequoia+, approve the unsigned build in **System Settings → Privacy & Security → Open Anyway**, or run:
+
+            ```bash
+            xattr -dr com.apple.quarantine /Applications/SuperiorMac.app
+            ```
           files: |
             dist-release/SuperiorMac-macos-arm64.dmg
             dist-release/SuperiorMac-macos-arm64.zip
