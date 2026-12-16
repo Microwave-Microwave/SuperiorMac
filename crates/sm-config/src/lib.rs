@@ -360,18 +360,10 @@ impl Default for AudioConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct McpConfig {
     pub allow_destructive_actions: bool,
-}
-
-impl Default for McpConfig {
-    fn default() -> Self {
-        Self {
-            allow_destructive_actions: false,
-        }
-    }
 }
 
 impl Default for SuperiorMacConfig {

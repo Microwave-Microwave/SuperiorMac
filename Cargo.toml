@@ -8,6 +8,7 @@ members = [
     "crates/sm-charge-helper",
     "crates/sm-mcp",
     "crates/sm-cli",
+    "apps/desktop/src-tauri",
 ]
 
 [workspace.package]

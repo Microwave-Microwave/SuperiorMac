@@ -1,0 +1,517 @@
+use sm_config::SuperiorMacConfig;
+use sm_macos::audio::{AudioDevice, VolumeState};
+use sm_macos::battery::{AccessoryBattery, BatteryStatus};
+use sm_macos::displays::DisplayInfo;
+use sm_macos::system::SystemSnapshot;
+use sm_macos::windows::{ScreenRect, WindowInfo};
+use sm_modules::{
+    ai_usage::AiUsageReport,
+    disk_cleanup::{DiskScanReport, DuplicateGroup},
+    file_converter::{ConversionPreset, ConversionResult},
+    keyboard_sounds::SwitchProfile,
+    productivity::{CommandBarResult, TimerState},
+    screen_tools::{ContrastReport, ParsedColor},
+    windows_input::{ScrollingStripState, ShortcutCheatItem},
+    ActionSpec, KeepAwakeState, ModuleStatus, NotchHubSnapshot, RecordingState, ShieldState,
+    SuperiorMacEngine,
+};
+use sm_storage::{ClipboardEntry, ColorEntry, QuickNote, ShelfItem, TextSnippet};
+use std::path::Path;
+use std::sync::Arc;
+use tauri::State;
+
+pub struct AppState {
+    pub engine: Arc<SuperiorMacEngine>,
+}
+
+fn err_str(e: anyhow::Error) -> String {
+    e.to_string()
+}
+
+// --- Core & Config ---
+
+#[tauri::command]
+pub fn list_modules(state: State<'_, AppState>) -> Vec<ModuleStatus> {
+    state.engine.list_modules()
+}
+
+#[tauri::command]
+pub fn set_module_enabled(
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> Result<ModuleStatus, String> {
+    state.engine.set_module_enabled(&id, enabled).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn get_config(state: State<'_, AppState>) -> SuperiorMacConfig {
+    state.engine.get_config()
+}
+
+#[tauri::command]
+pub fn get_config_toml(state: State<'_, AppState>) -> Result<String, String> {
+    state.engine.get_config_toml().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn update_config_toml(
+    state: State<'_, AppState>,
+    raw: String,
+) -> Result<SuperiorMacConfig, String> {
+    state.engine.update_config_toml(&raw).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn update_config(
+    state: State<'_, AppState>,
+    config: SuperiorMacConfig,
+) -> Result<SuperiorMacConfig, String> {
+    state.engine.update_config(config).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn get_config_path() -> String {
+    SuperiorMacConfig::default_config_path()
+        .to_string_lossy()
+        .to_string()
+}
+
+// --- Actions & Command Bar ---
+
+#[tauri::command]
+pub fn list_actions(state: State<'_, AppState>, query: Option<String>) -> Vec<ActionSpec> {
+    state.engine.list_actions(query.as_deref())
+}
+
+#[tauri::command]
+pub fn run_action(state: State<'_, AppState>, action_id: String) -> Result<String, String> {
+    state.engine.run_action(&action_id).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn command_bar_search(state: State<'_, AppState>, query: String) -> Vec<CommandBarResult> {
+    state.engine.command_bar_search(&query)
+}
+
+#[tauri::command]
+pub fn launch_app(app_name: String) -> Result<(), String> {
+    sm_macos::windows::activate_app(&app_name).map_err(err_str)
+}
+
+// --- Notch Hub, Timers & Notes ---
+
+#[tauri::command]
+pub fn get_notch_hub(state: State<'_, AppState>) -> NotchHubSnapshot {
+    state.engine.notch_hub_snapshot()
+}
+
+#[tauri::command]
+pub fn start_timer(state: State<'_, AppState>, label: String, minutes: u64) -> TimerState {
+    state.engine.start_timer(&label, minutes)
+}
+
+#[tauri::command]
+pub fn stop_timer(state: State<'_, AppState>) -> TimerState {
+    state.engine.stop_timer()
+}
+
+#[tauri::command]
+pub fn media_control(action: String) -> Result<(), String> {
+    sm_macos::audio::media_command(&action).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn list_notes(state: State<'_, AppState>) -> Result<Vec<QuickNote>, String> {
+    state.engine.storage.list_notes().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn add_note(state: State<'_, AppState>, content: String) -> Result<QuickNote, String> {
+    state.engine.storage.add_note(&content).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn toggle_note(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    state.engine.storage.toggle_note(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn delete_note(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.engine.storage.delete_note(&id).map_err(err_str)
+}
+
+// --- Windows & Input ---
+
+#[tauri::command]
+pub fn list_windows(state: State<'_, AppState>) -> Vec<WindowInfo> {
+    state.engine.list_windows()
+}
+
+#[tauri::command]
+pub fn snap_window(
+    state: State<'_, AppState>,
+    layout: String,
+    app_name: Option<String>,
+) -> Result<ScreenRect, String> {
+    state
+        .engine
+        .snap_window(&layout, app_name.as_deref())
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn undo_window_snap(state: State<'_, AppState>) -> Result<bool, String> {
+    state.engine.undo_window_snap().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn scrolling_windows(
+    state: State<'_, AppState>,
+    cmd: String,
+    arg: Option<String>,
+) -> Result<ScrollingStripState, String> {
+    state
+        .engine
+        .scrolling_windows_command(&cmd, arg.as_deref())
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn quit_app_by_name(app_name: String) -> Result<(), String> {
+    sm_macos::windows::quit_app(&app_name).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn set_hyper_key(state: State<'_, AppState>, enabled: bool) -> Result<bool, String> {
+    state.engine.set_hyper_key(enabled).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn get_hyper_key(state: State<'_, AppState>) -> bool {
+    state.engine.is_hyper_key_active()
+}
+
+#[tauri::command]
+pub fn get_cheatsheet() -> Vec<ShortcutCheatItem> {
+    sm_modules::windows_input::built_in_cheatsheet()
+}
+
+// --- Clipboard, Snippets & File Shelf ---
+
+#[tauri::command]
+pub fn list_clipboard(
+    state: State<'_, AppState>,
+    query: Option<String>,
+) -> Result<Vec<ClipboardEntry>, String> {
+    let _ = state.engine.poll_clipboard_once();
+    state
+        .engine
+        .storage
+        .list_clipboard(query.as_deref(), 100)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn copy_text(state: State<'_, AppState>, text: String) -> Result<(), String> {
+    sm_macos::clipboard::set_clipboard_text(&text).map_err(err_str)?;
+    let kind = sm_macos::clipboard::classify_clipboard_text(&text);
+    let _ = state
+        .engine
+        .storage
+        .add_clipboard(&text, kind, Some("SuperiorMac"), 500);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn toggle_clipboard_pin(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    state.engine.storage.toggle_clipboard_pin(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn delete_clipboard(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.engine.storage.delete_clipboard(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn clear_clipboard(state: State<'_, AppState>, keep_pinned: bool) -> Result<usize, String> {
+    state
+        .engine
+        .storage
+        .clear_clipboard(keep_pinned)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn list_snippets(state: State<'_, AppState>) -> Result<Vec<TextSnippet>, String> {
+    state.engine.list_snippets().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn upsert_snippet(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    keyword: String,
+    title: String,
+    body: String,
+    folder: String,
+) -> Result<TextSnippet, String> {
+    state
+        .engine
+        .storage
+        .upsert_snippet(id.as_deref(), &keyword, &title, &body, &folder)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn delete_snippet(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.engine.storage.delete_snippet(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn expand_snippet(
+    state: State<'_, AppState>,
+    id: String,
+    body: String,
+) -> Result<String, String> {
+    let expanded = sm_modules::snippets::expand_snippet_template(&body, None);
+    let _ = state.engine.storage.increment_snippet_use(&id);
+    let _ = sm_macos::clipboard::set_clipboard_text(&expanded);
+    Ok(expanded)
+}
+
+#[tauri::command]
+pub fn list_shelf_items(state: State<'_, AppState>) -> Result<Vec<ShelfItem>, String> {
+    state.engine.storage.list_shelf_items().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn add_shelf_file(state: State<'_, AppState>, path: String) -> Result<ShelfItem, String> {
+    state
+        .engine
+        .add_file_to_shelf(Path::new(&path))
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn remove_shelf_item(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.engine.storage.remove_shelf_item(&id).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn reveal_file(path: String) -> Result<(), String> {
+    sm_macos::system::reveal_in_finder(Path::new(&path)).map_err(err_str)
+}
+
+// --- Keyboard & Focus Sounds ---
+
+#[tauri::command]
+pub fn list_switch_profiles() -> Vec<SwitchProfile> {
+    sm_modules::keyboard_sounds::switch_profiles()
+}
+
+#[tauri::command]
+pub fn preview_keystroke(profile_id: String, volume: f32, is_spacebar: bool) {
+    sm_modules::keyboard_sounds::play_keystroke_preview(&profile_id, volume, is_spacebar);
+}
+
+#[tauri::command]
+pub fn preview_focus_sound(kind: String, volume: f32) {
+    sm_modules::keyboard_sounds::play_focus_sound_sample(&kind, volume, 2.2);
+}
+
+// --- Disk Cleanup & File Converter ---
+
+#[tauri::command]
+pub fn scan_disk_cleanup() -> DiskScanReport {
+    sm_modules::disk_cleanup::scan_cleanup_categories()
+}
+
+#[tauri::command]
+pub fn find_disk_duplicates(
+    path: String,
+    min_bytes: u64,
+) -> Result<Vec<DuplicateGroup>, String> {
+    sm_modules::disk_cleanup::find_duplicates(Path::new(&path), min_bytes, 40).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn trash_path(path: String) -> Result<(), String> {
+    sm_modules::disk_cleanup::safe_trash_path(Path::new(&path)).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn list_conversion_presets() -> Vec<ConversionPreset> {
+    sm_modules::file_converter::built_in_presets()
+}
+
+#[tauri::command]
+pub fn convert_file_cmd(
+    input_path: String,
+    target_format: String,
+    out_dir: Option<String>,
+) -> Result<ConversionResult, String> {
+    sm_modules::file_converter::convert_file(
+        Path::new(&input_path),
+        &target_format,
+        out_dir.as_deref().map(Path::new),
+    )
+    .map_err(err_str)
+}
+
+// --- Capture, OCR, Recorder & Color/Screen Tools ---
+
+#[tauri::command]
+pub fn capture_screenshot(state: State<'_, AppState>, mode: String) -> Result<String, String> {
+    state.engine.capture_screenshot(&mode).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn run_ocr(state: State<'_, AppState>, image_path: String) -> Result<String, String> {
+    state
+        .engine
+        .ocr_file(Path::new(&image_path), &[])
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn start_recording(
+    state: State<'_, AppState>,
+    include_audio: bool,
+) -> Result<RecordingState, String> {
+    state.engine.start_recording(include_audio).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn stop_recording(state: State<'_, AppState>) -> RecordingState {
+    state.engine.stop_recording()
+}
+
+#[tauri::command]
+pub fn get_recording_state(state: State<'_, AppState>) -> RecordingState {
+    state.engine.recording_state()
+}
+
+#[tauri::command]
+pub fn analyze_color(fg: String, bg: String) -> Result<(ParsedColor, ContrastReport), String> {
+    let parsed = sm_modules::screen_tools::parse_hex_color(&fg).map_err(err_str)?;
+    let contrast = sm_modules::screen_tools::wcag_contrast(&fg, &bg).map_err(err_str)?;
+    Ok((parsed, contrast))
+}
+
+#[tauri::command]
+pub fn save_color(
+    state: State<'_, AppState>,
+    hex: String,
+    label: Option<String>,
+) -> Result<ColorEntry, String> {
+    state
+        .engine
+        .pick_and_save_color(&hex, label.as_deref())
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn list_colors(state: State<'_, AppState>) -> Result<Vec<ColorEntry>, String> {
+    state.engine.storage.list_colors(40).map_err(err_str)
+}
+
+// --- System, Displays, Audio, Battery, Power, Shield, AI & MCP ---
+
+#[tauri::command]
+pub fn get_system_snapshot(state: State<'_, AppState>) -> SystemSnapshot {
+    state.engine.system_snapshot()
+}
+
+#[tauri::command]
+pub fn get_battery_status(state: State<'_, AppState>) -> Result<BatteryStatus, String> {
+    state.engine.battery_status().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn get_accessory_batteries(state: State<'_, AppState>) -> Vec<AccessoryBattery> {
+    state.engine.accessory_batteries()
+}
+
+#[tauri::command]
+pub fn list_displays(state: State<'_, AppState>) -> Result<Vec<DisplayInfo>, String> {
+    state.engine.list_displays().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn toggle_dark_mode() -> Result<bool, String> {
+    sm_macos::displays::toggle_dark_mode().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn nudge_brightness(up: bool) -> Result<(), String> {
+    sm_macos::displays::nudge_brightness(up).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn set_display_dimming(state: State<'_, AppState>, pct: u8) -> u8 {
+    state.engine.set_dimming(pct)
+}
+
+#[tauri::command]
+pub fn list_audio_devices(state: State<'_, AppState>) -> Result<Vec<AudioDevice>, String> {
+    state.engine.list_audio_devices().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn get_volume_state(state: State<'_, AppState>) -> Result<VolumeState, String> {
+    state.engine.volume_state().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn set_output_volume(percent: u8) -> Result<(), String> {
+    sm_macos::audio::set_output_volume(percent).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn set_output_muted(muted: bool) -> Result<(), String> {
+    sm_macos::audio::set_output_muted(muted).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn set_input_volume(percent: u8) -> Result<(), String> {
+    sm_macos::audio::set_input_volume(percent).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn get_keep_awake(state: State<'_, AppState>) -> KeepAwakeState {
+    state.engine.keep_awake_state()
+}
+
+#[tauri::command]
+pub fn start_keep_awake(
+    state: State<'_, AppState>,
+    minutes: Option<u64>,
+    reason: Option<String>,
+) -> Result<KeepAwakeState, String> {
+    state
+        .engine
+        .start_keep_awake(minutes, None, reason)
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub fn stop_keep_awake(state: State<'_, AppState>) -> KeepAwakeState {
+    state.engine.stop_keep_awake()
+}
+
+#[tauri::command]
+pub fn toggle_screen_shield(state: State<'_, AppState>) -> Result<ShieldState, String> {
+    state.engine.toggle_screen_shield().map_err(err_str)
+}
+
+#[tauri::command]
+pub fn get_ai_usage(state: State<'_, AppState>) -> AiUsageReport {
+    state.engine.ai_usage_report()
+}
+
+#[tauri::command]
+pub fn get_mcp_snippet() -> String {
+    serde_json::to_string_pretty(&sm_mcp::client_config_snippet("superiormac"))
+        .unwrap_or_default()
+}
