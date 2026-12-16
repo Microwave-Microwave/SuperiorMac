@@ -7,10 +7,13 @@ import {
   MicOff,
   Monitor,
   Moon,
+  Plus,
+  PowerOff,
   RefreshCw,
   Shield,
   Sparkles,
   Sun,
+  Trash2,
   Volume2,
   VolumeX,
   Zap,
@@ -24,17 +27,26 @@ import type {
   BatteryStatus,
   DisplayInfo,
   KeepAwakeState,
+  SuperiorMacConfig,
   SystemSnapshot,
   VolumeState,
 } from "../types";
 
 export function SystemPowerAiPage({
+  config,
+  onUpdateConfig,
+  theme,
+  onToggleTheme,
   system,
   battery,
   onRefresh,
   onOpenCleanMode,
   onToast,
 }: {
+  config: SuperiorMacConfig | null;
+  onUpdateConfig: (updater: (prev: SuperiorMacConfig) => SuperiorMacConfig, toastMsg?: string) => void;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
   system: SystemSnapshot | null;
   battery: BatteryStatus | null;
   onRefresh: () => void;
@@ -46,17 +58,31 @@ export function SystemPowerAiPage({
   const [audioDevices, setAudioDevices] = useState<AudioDevice[]>([]);
   const [volume, setVolume] = useState<VolumeState | null>(null);
   const [keepAwake, setKeepAwake] = useState<KeepAwakeState | null>(null);
+  const [activeAgents, setActiveAgents] = useState<string[]>([]);
   const [aiReport, setAiReport] = useState<AiUsageReport | null>(null);
-  const [chargeLimit, setChargeLimit] = useState(80);
   const [dimming, setDimming] = useState(0);
+  const [autoQuitInput, setAutoQuitInput] = useState("");
+
+  const chargeLimit = config?.battery.charge_limit_percent ?? 80;
+  const chargeLimitEnabled = config?.battery.charge_limit_enabled ?? false;
 
   const load = async () => {
-    setAccessories(await api.getAccessoryBatteries());
-    setDisplays(await api.listDisplays());
-    setAudioDevices(await api.listAudioDevices());
-    setVolume(await api.getVolumeState());
-    setKeepAwake(await api.getKeepAwake());
-    setAiReport(await api.getAiUsage());
+    const [acc, disp, aud, vol, ka, agents, ai] = await Promise.all([
+      api.getAccessoryBatteries(),
+      api.listDisplays(),
+      api.listAudioDevices(),
+      api.getVolumeState(),
+      api.getKeepAwake(),
+      api.detectActiveAiAgents(),
+      api.getAiUsage(),
+    ]);
+    setAccessories(acc);
+    setDisplays(disp);
+    setAudioDevices(aud);
+    setVolume(vol);
+    setKeepAwake(ka);
+    setActiveAgents(agents);
+    setAiReport(ai);
   };
 
   useEffect(() => {
@@ -68,7 +94,7 @@ export function SystemPowerAiPage({
       <div className="mac-section-header">Battery Care & Connected Accessory Batteries</div>
       <div className="mac-card">
         <div className="mac-card-pad" style={{ borderBottom: "1px solid var(--mac-border)" }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <BatteryCharging size={20} color="var(--mac-green)" />
               <div>
@@ -80,7 +106,7 @@ export function SystemPowerAiPage({
                 </div>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <span className="mac-badge green tabular">{battery?.power_watts.toFixed(2) ?? "0.00"} W</span>
               <span className="mac-badge tabular">{battery?.voltage_v.toFixed(2) ?? "0.00"} V</span>
               {battery?.adapter_watts && <span className="mac-badge blue tabular">{battery.adapter_watts}W USB-C PD</span>}
@@ -99,23 +125,36 @@ export function SystemPowerAiPage({
 
         <div className="mac-row">
           <div>
-            <div className="mac-row-label">Charge Limit Policy ({chargeLimit}%)</div>
+            <div className="mac-row-label">Enable Charge Limit Policy ({chargeLimit}%)</div>
             <div className="mac-row-sub">
-              Backed by the auditable, zero-network <span className="mono">superiormac-charge-helper</span> SMC daemon (CH0B/CH0C/BCLM).
+              Persisted in config.toml · Enforced by zero-network <code className="mono">superiormac-charge-helper</code> (CH0B/CH0C/BCLM).
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, width: 220 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <input
               type="range"
               className="mac-slider"
-              style={{ flex: 1 }}
+              style={{ width: 140 }}
               min={50}
               max={100}
               step={5}
               value={chargeLimit}
-              onChange={(e) => setChargeLimit(Number(e.target.value))}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                onUpdateConfig((c) => ({ ...c, battery: { ...c.battery, charge_limit_percent: v } }));
+              }}
             />
             <span className="tabular" style={{ fontWeight: 600, width: 38 }}>{chargeLimit}%</span>
+            <MacSwitch
+              green
+              checked={chargeLimitEnabled}
+              onChange={(v) =>
+                onUpdateConfig(
+                  (c) => ({ ...c, battery: { ...c.battery, charge_limit_enabled: v } }),
+                  `Charge limit ${v ? `set to ${chargeLimit}%` : "disabled"}`
+                )
+              }
+            />
           </div>
         </div>
 
@@ -154,27 +193,40 @@ export function SystemPowerAiPage({
               </div>
             ))}
             <div className="mac-row">
-              <div className="mac-row-label">macOS Appearance</div>
+              <div>
+                <div className="mac-row-label">SuperiorMac Theme (Persisted)</div>
+                <div className="mac-row-sub">Saved to config.toml across launches.</div>
+              </div>
+              <button type="button" className="mac-btn" onClick={onToggleTheme}>
+                {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
+                {theme === "dark" ? "Light Mode" : "Dark Mode"}
+              </button>
+            </div>
+            <div className="mac-row">
+              <div className="mac-row-label">macOS System Appearance</div>
               <button
                 type="button"
-                className="mac-btn"
+                className="mac-btn subtle"
                 onClick={async () => {
-                  const dark = await api.toggleDarkMode();
-                  onToast(dark ? "Switched to Dark Mode" : "Switched to Light Mode");
-                  onRefresh();
+                  try {
+                    const dark = await api.toggleDarkMode();
+                    onToast(dark ? "macOS switched to Dark" : "macOS switched to Light");
+                    onRefresh();
+                  } catch {
+                    onToast("Grant Automation permission in System Settings to toggle macOS System Appearance");
+                  }
                 }}
               >
-                {system?.dark_mode ? <Sun size={13} /> : <Moon size={13} />}
-                {system?.dark_mode ? "Switch to Light" : "Switch to Dark"}
+                Toggle macOS
               </button>
             </div>
             <div className="mac-row">
               <div className="mac-row-label">Brightness Nudge</div>
               <div style={{ display: "flex", gap: 6 }}>
-                <button type="button" className="mac-btn" onClick={() => api.nudgeBrightness(false)}>
+                <button type="button" className="mac-btn" onClick={() => api.nudgeBrightness(false).catch((e) => onToast(String(e)))}>
                   Dim −
                 </button>
-                <button type="button" className="mac-btn" onClick={() => api.nudgeBrightness(true)}>
+                <button type="button" className="mac-btn" onClick={() => api.nudgeBrightness(true).catch((e) => onToast(String(e)))}>
                   Bright +
                 </button>
               </div>
@@ -210,7 +262,7 @@ export function SystemPowerAiPage({
                   value={volume?.output_volume ?? 50}
                   onChange={async (e) => {
                     const p = Number(e.target.value);
-                    await api.setOutputVolume(p);
+                    await api.setOutputVolume(p).catch(() => {});
                     setVolume((v) => (v ? { ...v, output_volume: p } : v));
                   }}
                 />
@@ -219,7 +271,7 @@ export function SystemPowerAiPage({
                   className="mac-btn subtle"
                   onClick={async () => {
                     const next = !(volume?.output_muted ?? false);
-                    await api.setOutputMuted(next);
+                    await api.setOutputMuted(next).catch(() => {});
                     setVolume((v) => (v ? { ...v, output_muted: next } : v));
                   }}
                 >
@@ -233,7 +285,7 @@ export function SystemPowerAiPage({
                 type="button"
                 className="mac-btn subtle"
                 onClick={async () => {
-                  await api.setInputVolume(0);
+                  await api.setInputVolume(0).catch(() => {});
                   setVolume((v) => (v ? { ...v, input_volume: 0 } : v));
                   onToast("Microphone muted");
                 }}
@@ -273,7 +325,7 @@ export function SystemPowerAiPage({
         </div>
       </div>
 
-      <div className="mac-section-header">Keep Awake, Clean Mode & Screen Share Shield</div>
+      <div className="mac-section-header">Keep Awake (AI-Aware), Screen Share Shield & Auto Quit</div>
       <div className="mac-card">
         <div className="mac-row">
           <div>
@@ -287,7 +339,7 @@ export function SystemPowerAiPage({
                 : "Auto-releases cleanly if SuperiorMac quits."}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             {[30, 60, 180].map((m) => (
               <button
                 key={m}
@@ -320,6 +372,25 @@ export function SystemPowerAiPage({
 
         <div className="mac-row">
           <div>
+            <div className="mac-row-label">Stay Awake While AI Agents Work (Persisted)</div>
+            <div className="mac-row-sub">
+              Detected now:{" "}
+              {activeAgents.length > 0 ? activeAgents.join(", ") : "No active Claude/Codex/Gemini processes"}
+            </div>
+          </div>
+          <MacSwitch
+            checked={Boolean(config?.power.keep_awake_while_ai_works)}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, power: { ...c.power, keep_awake_while_ai_works: v } }),
+                `AI-aware Keep Awake ${v ? "enabled" : "disabled"}`
+              )
+            }
+          />
+        </div>
+
+        <div className="mac-row">
+          <div>
             <div className="mac-row-label">
               <Shield size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--mac-purple)" }} />
               Screen Share Shield
@@ -329,9 +400,13 @@ export function SystemPowerAiPage({
           <MacSwitch
             checked={Boolean(system?.desktop_icons_hidden)}
             onChange={async () => {
-              const s = await api.toggleScreenShield();
-              onToast(s.active ? "Desktop icons hidden" : "Desktop icons restored");
-              onRefresh();
+              try {
+                const s = await api.toggleScreenShield();
+                onToast(s.active ? "Desktop icons hidden" : "Desktop icons restored");
+                onRefresh();
+              } catch (e) {
+                onToast(String(e));
+              }
             }}
           />
         </div>
@@ -339,10 +414,80 @@ export function SystemPowerAiPage({
         <div className="mac-row">
           <div>
             <div className="mac-row-label">
-              <Sparkles size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--mac-blue)" }} />
-              Clean Mode (Display & Keyboard Wipe Lock)
+              <PowerOff size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--mac-red)" }} />
+              Auto Quit Idle Apps ({config?.power.auto_quit_idle_minutes ?? 30} min)
             </div>
-            <div className="mac-row-sub">Opens a dark fullscreen wipe screen; press Esc anytime to exit.</div>
+            <div className="mac-row-sub">
+              Managed apps: {(config?.power.auto_quit_apps ?? []).join(", ") || "None"}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input
+              className="mac-input"
+              style={{ width: 150 }}
+              placeholder="Add app (e.g. Preview)"
+              value={autoQuitInput}
+              onChange={(e) => setAutoQuitInput(e.target.value)}
+            />
+            <button
+              type="button"
+              className="mac-btn"
+              onClick={() => {
+                if (!autoQuitInput.trim()) return;
+                const app = autoQuitInput.trim();
+                onUpdateConfig(
+                  (c) => ({
+                    ...c,
+                    power: {
+                      ...c.power,
+                      auto_quit_apps: Array.from(new Set([...c.power.auto_quit_apps, app])),
+                    },
+                  }),
+                  `Added ${app} to Auto Quit`
+                );
+                setAutoQuitInput("");
+              }}
+            >
+              <Plus size={12} /> Add
+            </button>
+          </div>
+        </div>
+
+        {(config?.power.auto_quit_apps ?? []).length > 0 && (
+          <div className="mac-card-pad" style={{ display: "flex", gap: 6, flexWrap: "wrap", borderTop: "1px solid var(--mac-border)" }}>
+            {(config?.power.auto_quit_apps ?? []).map((app) => (
+              <span key={app} className="mac-badge" style={{ gap: 6 }}>
+                {app}
+                <button
+                  type="button"
+                  style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, display: "inline-flex", color: "inherit" }}
+                  onClick={() =>
+                    onUpdateConfig(
+                      (c) => ({
+                        ...c,
+                        power: {
+                          ...c.power,
+                          auto_quit_apps: c.power.auto_quit_apps.filter((x) => x !== app),
+                        },
+                      }),
+                      `Removed ${app} from Auto Quit`
+                    )
+                  }
+                >
+                  <Trash2 size={10} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">
+              <Sparkles size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--mac-blue)" }} />
+              Keyboard Clean Mode
+            </div>
+            <div className="mac-row-sub">Opens a dark fullscreen wipe lock; press Esc anytime to exit.</div>
           </div>
           <button type="button" className="mac-btn" onClick={onOpenCleanMode}>
             Enter Clean Mode
@@ -350,7 +495,7 @@ export function SystemPowerAiPage({
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div className="mac-row-header">
         <div className="mac-section-header" style={{ margin: 0 }}>
           AI Usage Center (100% Local Offline Scan · Zero Credentials Touched by Default)
         </div>

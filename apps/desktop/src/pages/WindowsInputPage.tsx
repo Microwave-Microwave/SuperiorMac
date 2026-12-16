@@ -5,12 +5,20 @@ import {
   Keyboard,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   Volume2,
   X,
 } from "lucide-react";
 import { api } from "../api";
 import { MacSwitch } from "../components/MacControls";
-import type { ScrollingStripState, ShortcutCheatItem, SwitchProfile, WindowInfo } from "../types";
+import { MacToolIcon } from "../components/ToolIcons";
+import type {
+  ScrollingStripState,
+  ShortcutCheatItem,
+  SuperiorMacConfig,
+  SwitchProfile,
+  WindowInfo,
+} from "../types";
 
 const SNAP_PRESETS = [
   { id: "left_half", label: "Left Half", box: { left: "2%", top: "4%", width: "47%", height: "92%" } },
@@ -27,20 +35,34 @@ const SNAP_PRESETS = [
   { id: "center", label: "Center", box: { left: "14%", top: "12%", width: "72%", height: "76%" } },
 ];
 
-export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }) {
+export function WindowsInputPage({
+  config,
+  onUpdateConfig,
+  onOpenCleanMode,
+  onToast,
+}: {
+  config: SuperiorMacConfig | null;
+  onUpdateConfig: (updater: (prev: SuperiorMacConfig) => SuperiorMacConfig, toastMsg?: string) => void;
+  onOpenCleanMode: () => void;
+  onToast: (msg: string) => void;
+}) {
   const [windows, setWindows] = useState<WindowInfo[]>([]);
   const [targetApp, setTargetApp] = useState<string>("");
   const [strip, setStrip] = useState<ScrollingStripState | null>(null);
   const [switches, setSwitches] = useState<SwitchProfile[]>([]);
-  const [selectedSwitch, setSelectedSwitch] = useState("topre");
-  const [volume, setVolume] = useState(0.55);
   const [hyperKey, setHyperKey] = useState(false);
   const [cheatsheet, setCheatsheet] = useState<ShortcutCheatItem[]>([]);
   const [cheatQuery, setCheatQuery] = useState("");
 
+  const selectedSwitch = config?.keyboard_sounds.profile ?? "topre";
+  const volume = config?.keyboard_sounds.volume ?? 0.55;
+
   const refreshWindows = async () => {
-    const w = await api.listWindows();
-    setWindows(w);
+    try {
+      setWindows(await api.listWindows());
+    } catch {
+      // ignore if Automation not yet granted
+    }
   };
 
   useEffect(() => {
@@ -55,7 +77,7 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
       await api.snapWindow(layout, targetApp || undefined);
       onToast(`Snapped ${targetApp || "front window"} → ${layout.replace("_", " ")}`);
     } catch (e) {
-      onToast(`Snap requires Accessibility permission: ${String(e)}`);
+      onToast(`Grant Accessibility in System Settings to snap windows (${String(e)})`);
     }
   };
 
@@ -68,14 +90,14 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
 
   return (
     <div className="mac-page-max">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div className="mac-row-header">
         <div className="mac-section-header" style={{ margin: 0 }}>
-          Window Snapping (Accessibility Layout Engine)
+          Window Manager — Snapping & Scrolling Strip
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <select
             className="mac-input"
-            style={{ width: 190, height: 28, padding: "0 8px" }}
+            style={{ width: 190, height: 29, padding: "0 8px" }}
             value={targetApp}
             onChange={(e) => setTargetApp(e.target.value)}
           >
@@ -112,13 +134,12 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
         </div>
       </div>
 
-      <div className="mac-section-header">Scrolling Windows (Horizontal Strip) & Live Window Switcher</div>
       <div className="mac-card">
         <div className="mac-row">
           <div>
-            <div className="mac-row-label">PaperWM / niri Scrolling Strip</div>
+            <div className="mac-row-label">Scrolling Windows (PaperWM / niri Strip)</div>
             <div className="mac-row-sub">
-              Current column width: <span className="tabular">{strip?.width_percent ?? 50}%</span> · Focus adjacent windows along a horizontal canvas.
+              Column width: <span className="tabular">{strip?.width_percent ?? config?.window_manager.scrolling_default_width_pct ?? 50}%</span> · Glide between full-height windows side by side.
             </div>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
@@ -142,22 +163,26 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
               onClick={async () => {
                 const s = await api.scrollingWindows("cycle_width");
                 setStrip(s);
+                onUpdateConfig((c) => ({
+                  ...c,
+                  window_manager: { ...c.window_manager, scrolling_default_width_pct: s.width_percent },
+                }));
                 onToast(`Strip column width → ${s.width_percent}%`);
               }}
             >
-              Cycle Width ({strip?.width_percent ?? 50}%)
+              Cycle Width ({strip?.width_percent ?? config?.window_manager.scrolling_default_width_pct ?? 50}%)
             </button>
           </div>
         </div>
 
         <div className="mac-row">
-          <div className="mac-row-label">Running Windows ({windows.length})</div>
+          <div className="mac-row-label">Window Switcher — Open Windows ({windows.length})</div>
           <button type="button" className="mac-btn subtle" onClick={refreshWindows}>
             <RefreshCw size={12} /> Refresh
           </button>
         </div>
 
-        <div style={{ maxHeight: 210, overflowY: "auto" }}>
+        <div style={{ maxHeight: 200, overflowY: "auto" }}>
           {windows.map((w) => (
             <div key={`${w.pid}-${w.app_name}`} className="mac-row" style={{ padding: "8px 16px" }}>
               <div style={{ minWidth: 0, flex: 1 }}>
@@ -200,13 +225,124 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
         </div>
       </div>
 
-      <div className="mac-section-header">Keyboard Sounds (Pure-Rust DSP Switch Synthesizer) & Hyper Key</div>
+      <div className="mac-section-header">Mouse & Cursor, Middle Click & Trackpad Gestures (Persisted)</div>
+      <div className="mac-grid-2">
+        <div className="mac-card">
+          <div className="mac-row">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <MacToolIcon id="mouse_cursor" size={28} />
+              <div>
+                <div className="mac-row-label">Smooth Mouse Scrolling</div>
+                <div className="mac-row-sub">Inertia-smoothed scroll wheel for non-Apple mice.</div>
+              </div>
+            </div>
+            <MacSwitch
+              checked={Boolean(config?.input.smooth_mouse_scroll)}
+              onChange={(v) =>
+                onUpdateConfig(
+                  (c) => ({ ...c, input: { ...c.input, smooth_mouse_scroll: v } }),
+                  `Smooth scroll ${v ? "on" : "off"}`
+                )
+              }
+            />
+          </div>
+          <div className="mac-row">
+            <div>
+              <div className="mac-row-label">Cursor Spotlight (Demo Highlight)</div>
+              <div className="mac-row-sub">Highlight pointer during calls and screen recordings.</div>
+            </div>
+            <MacSwitch
+              checked={Boolean(config?.input.cursor_spotlight_enabled)}
+              onChange={(v) =>
+                onUpdateConfig(
+                  (c) => ({ ...c, input: { ...c.input, cursor_spotlight_enabled: v } }),
+                  `Cursor spotlight ${v ? "enabled" : "disabled"}`
+                )
+              }
+            />
+          </div>
+          <div className="mac-row">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <MacToolIcon id="middle_click" size={28} />
+              <div>
+                <div className="mac-row-label">Three-Finger Middle Click</div>
+                <div className="mac-row-sub">Tap trackpad with 3 fingers to open links in new tabs.</div>
+              </div>
+            </div>
+            <MacSwitch
+              checked={Boolean(config?.input.three_finger_middle_click)}
+              onChange={(v) =>
+                onUpdateConfig(
+                  (c) => ({ ...c, input: { ...c.input, three_finger_middle_click: v } }),
+                  `Three-finger middle click ${v ? "enabled" : "disabled"}`
+                )
+              }
+            />
+          </div>
+        </div>
+
+        <div className="mac-card">
+          <div className="mac-row">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <MacToolIcon id="trackpad_gestures" size={28} />
+              <div>
+                <div className="mac-row-label">Right-Edge Volume Slide</div>
+                <div className="mac-row-sub">Slide along the trackpad’s right edge to adjust volume.</div>
+              </div>
+            </div>
+            <MacSwitch
+              checked={Boolean(config?.input.gesture_right_edge_volume)}
+              onChange={(v) =>
+                onUpdateConfig(
+                  (c) => ({ ...c, input: { ...c.input, gesture_right_edge_volume: v } }),
+                  "Saved trackpad gesture"
+                )
+              }
+            />
+          </div>
+          <div className="mac-row">
+            <div>
+              <div className="mac-row-label">Left-Edge Brightness Slide</div>
+              <div className="mac-row-sub">Slide along the left edge to control display brightness.</div>
+            </div>
+            <MacSwitch
+              checked={Boolean(config?.input.gesture_left_edge_brightness)}
+              onChange={(v) =>
+                onUpdateConfig(
+                  (c) => ({ ...c, input: { ...c.input, gesture_left_edge_brightness: v } }),
+                  "Saved trackpad gesture"
+                )
+              }
+            />
+          </div>
+          <div className="mac-row">
+            <div>
+              <div className="mac-row-label">Corner Double-Tap Play / Pause & Mute</div>
+              <div className="mac-row-sub">Tap trackpad corners for instant playback & mute control.</div>
+            </div>
+            <MacSwitch
+              checked={Boolean(config?.input.gesture_corner_play_pause)}
+              onChange={(v) =>
+                onUpdateConfig(
+                  (c) => ({ ...c, input: { ...c.input, gesture_corner_play_pause: v } }),
+                  "Saved trackpad gesture"
+                )
+              }
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="mac-section-header">Keyboard Sounds, Keyboard Remapping (Hyper Key) & Clean Mode</div>
       <div className="mac-card">
         <div className="mac-row">
-          <div>
-            <div className="mac-row-label">Native macOS Hyper Key (hidutil)</div>
-            <div className="mac-row-sub">
-              Remaps Caps Lock → F18 via Apple’s zero-latency kernel HID layer. No stuck keys or background CPU.
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <MacToolIcon id="keyboard_remapping" size={28} />
+            <div>
+              <div className="mac-row-label">Native macOS Hyper Key (hidutil)</div>
+              <div className="mac-row-sub">
+                Remaps Caps Lock → F18 via Apple’s zero-latency kernel HID layer.
+              </div>
             </div>
           </div>
           <MacSwitch
@@ -224,9 +360,22 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
         </div>
 
         <div className="mac-row">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <MacToolIcon id="keyboard_clean_mode" size={28} />
+            <div>
+              <div className="mac-row-label">Keyboard Clean Mode</div>
+              <div className="mac-row-sub">Lock screen & keyboard safely while wiping your MacBook.</div>
+            </div>
+          </div>
+          <button type="button" className="mac-btn" onClick={onOpenCleanMode}>
+            <Sparkles size={12} /> Enter Clean Mode
+          </button>
+        </div>
+
+        <div className="mac-row">
           <div>
-            <div className="mac-row-label">Switch Acoustic Volume</div>
-            <div className="mac-row-sub">Synthesized in real time with rodio — zero copyrighted audio assets.</div>
+            <div className="mac-row-label">Switch Acoustic Volume (Persisted)</div>
+            <div className="mac-row-sub">Pure-Rust DSP synthesis via rodio — zero copyrighted audio assets.</div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, width: 220 }}>
             <Volume2 size={14} color="var(--mac-text-secondary)" />
@@ -238,7 +387,13 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
               max={1}
               step={0.05}
               value={volume}
-              onChange={(e) => setVolume(Number(e.target.value))}
+              onChange={(e) => {
+                const vol = Number(e.target.value);
+                onUpdateConfig((c) => ({
+                  ...c,
+                  keyboard_sounds: { ...c.keyboard_sounds, volume: vol },
+                }));
+              }}
             />
             <span className="tabular" style={{ width: 34, fontSize: 11.5 }}>{Math.round(volume * 100)}%</span>
           </div>
@@ -252,7 +407,10 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
                 <div
                   key={sw.id}
                   onClick={() => {
-                    setSelectedSwitch(sw.id);
+                    onUpdateConfig(
+                      (c) => ({ ...c, keyboard_sounds: { ...c.keyboard_sounds, profile: sw.id } }),
+                      `Selected ${sw.name}`
+                    );
                     api.previewKeystroke(sw.id, volume, false);
                   }}
                   style={{
@@ -263,7 +421,7 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
                     cursor: "pointer",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                     <span style={{ fontWeight: 600, fontSize: 12.5 }}>{sw.name}</span>
                     <span className="mac-badge">{sw.feel}</span>
                   </div>
@@ -274,7 +432,10 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
                       className="mac-btn"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSelectedSwitch(sw.id);
+                        onUpdateConfig((c) => ({
+                          ...c,
+                          keyboard_sounds: { ...c.keyboard_sounds, profile: sw.id },
+                        }));
                         api.previewKeystroke(sw.id, volume, false);
                       }}
                     >
@@ -285,7 +446,6 @@ export function WindowsInputPage({ onToast }: { onToast: (msg: string) => void }
                       className="mac-btn subtle"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSelectedSwitch(sw.id);
                         api.previewKeystroke(sw.id, volume, true);
                       }}
                     >

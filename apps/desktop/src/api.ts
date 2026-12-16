@@ -24,6 +24,7 @@ import type {
   ShelfItem,
   ShieldState,
   ShortcutCheatItem,
+  SuperiorMacConfig,
   SwitchProfile,
   SystemSnapshot,
   TextSnippet,
@@ -51,39 +52,126 @@ async function call<T>(cmd: string, args?: Record<string, unknown>, fallback?: (
   throw new Error(`Command '${cmd}' requires the native Tauri desktop runtime`);
 }
 
-// Browser-only preview state so `npm run dev` renders accurately in browsers as well as Tauri
-const PREVIEW_MODULES: ModuleStatus[] = [
-  { id: "notch_hub", name: "Notch Hub", category: "Notch & Widgets", enabled: true, summary: "Media controls, Pomodoro timers, quick notes & drop zone anchored to the Mac notch." },
-  { id: "widget_dock", name: "Widget Dock", category: "Notch & Widgets", enabled: false, summary: "Translucent floating macOS widgets for live stats, battery, and quick tasks." },
-  { id: "window_snapping", name: "Window Snapping", category: "Windows", enabled: true, summary: "Precision halves, thirds, quarters, maximize, center & undo window layouts." },
-  { id: "scrolling_windows", name: "Scrolling Windows", category: "Windows", enabled: false, summary: "PaperWM/niri-inspired horizontal window strip with fluid column widths." },
-  { id: "window_switcher", name: "Window Switcher", category: "Windows", enabled: true, summary: "Instant fuzzy window catalog & Alt-Tab switcher across open apps." },
-  { id: "command_bar", name: "Command Bar", category: "Productivity", enabled: true, summary: "Unified launcher for apps, all 24 tools, inline math, snippets & clipboard." },
-  { id: "clipboard_history", name: "Clipboard History", category: "Productivity", enabled: true, summary: "Local SQLite clipboard manager that skips password managers & concealed items." },
-  { id: "text_snippets", name: "Text Snippets", category: "Productivity", enabled: true, summary: "Reusable text templates with dynamic {{date}}, {{uuid}} & {{clipboard}} expansion." },
-  { id: "file_shelf", name: "File Shelf", category: "Productivity", enabled: true, summary: "Temporary drag-and-drop parking tray with one-click convert & archive actions." },
-  { id: "keyboard_sounds", name: "Keyboard Sounds", category: "Keyboard & Input", enabled: false, summary: "Low-latency pure-Rust DSP mechanical switch acoustics (Topre, MX Blue/Red/Brown, Model F)." },
-  { id: "input_remapper", name: "Hyper Key & Gestures", category: "Keyboard & Input", enabled: false, summary: "Native zero-latency macOS hidutil Caps Lock -> Hyper Key & global hotkeys." },
-  { id: "shortcut_cheatsheet", name: "Shortcut Cheat Sheet", category: "Keyboard & Input", enabled: false, summary: "Instant searchable reference for SuperiorMac & macOS keyboard shortcuts." },
-  { id: "screenshots_ocr", name: "Screenshots & OCR", category: "Capture & Screen", enabled: true, summary: "Native macOS screencapture paired with offline Apple Vision text recognition." },
-  { id: "screen_recorder", name: "Screen Recorder", category: "Capture & Screen", enabled: false, summary: "Hardware-encoded screen & audio recorder with local recordings library." },
-  { id: "screen_tools", name: "Color, Ruler & Spotlight", category: "Capture & Screen", enabled: true, summary: "HEX/RGB/HSL/OKLCH color picker, WCAG 2.1 contrast auditor, screen ruler & spotlight." },
-  { id: "disk_cleanup", name: "Disk Cleanup", category: "Storage & Files", enabled: true, summary: "Parallel cache scanner & BLAKE3 duplicate finder with safe macOS Trash removal." },
-  { id: "file_converter", name: "File Converter", category: "Storage & Files", enabled: true, summary: "In-process Rust image/zstd/zip converter plus Apple Silicon VideoToolbox ffmpeg." },
-  { id: "display_control", name: "Display Control", category: "System & Hardware", enabled: true, summary: "Display enumeration, dark mode toggle, brightness control & software dimming shade." },
-  { id: "audio_control", name: "Audio & Focus Sounds", category: "System & Hardware", enabled: true, summary: "CoreAudio device routing, system/mic volume & procedural ambient focus soundscapes." },
-  { id: "battery_care", name: "Battery Care", category: "System & Hardware", enabled: true, summary: "Live AppleSmartBattery telemetry, Bluetooth accessory batteries & auditable SMC helper." },
-  { id: "menu_bar", name: "Menu Bar & Stats", category: "System & Hardware", enabled: true, summary: "Live CPU/RAM/Battery menu bar telemetry, calendar & tray controls." },
-  { id: "power_focus", name: "Keep Awake & Focus", category: "Power, Privacy & AI", enabled: true, summary: "Native caffeinate Keep Awake, Pomodoro/break timers, Auto Quit & Clean Mode." },
-  { id: "screen_shield", name: "Screen Share Shield", category: "Power, Privacy & AI", enabled: true, summary: "One-click presentation safety: hide desktop icons & clean workspace before sharing." },
-  { id: "ai_usage", name: "AI Usage Center", category: "Power, Privacy & AI", enabled: true, summary: "Offline-first token & session tracker for Claude Code, Codex, Gemini & Cursor." },
+const PREVIEW_CONFIG_KEY = "superiormac_preview_config_v2";
+
+const PREVIEW_MODULES_DEF: Omit<ModuleStatus, "enabled">[] = [
+  { id: "disk_cleanup", name: "Disk Cleanup", category: "Storage", summary: "See what fills your disk, find BLAKE3 byte-for-byte duplicates & safely Trash caches." },
+  { id: "file_converter", name: "File Converter", category: "Storage", summary: "Convert images, video, audio & archives locally via Rust image/zstd/zip & VideoToolbox ffmpeg." },
+  { id: "notch_hub", name: "Notch Hub", category: "Notch & Widgets", summary: "Your notch with a purpose: timers, music, Media Auto Pause, AI agents, notes & file drop." },
+  { id: "widget_dock", name: "Widget Dock", category: "Notch & Widgets", summary: "Translucent floating macOS widgets for live stats, battery, clipboard & quick tasks." },
+  { id: "window_manager", name: "Window Manager", category: "Windows", summary: "Snap windows into halves, thirds, quarters & Fill the Rest, or glide in Scrolling mode." },
+  { id: "window_switcher", name: "Window Switcher", category: "Windows", summary: "Switch to any open window across apps with live geometry & instant fuzzy search." },
+  { id: "command_bar", name: "Command Bar", category: "Productivity", summary: "Open any app, run any SuperiorMac action, calculate math, snippets & clipboard from ⌘K." },
+  { id: "clipboard_history", name: "Clipboard History", category: "Productivity", summary: "Searchable local SQLite clipboard history that skips password managers & concealed items." },
+  { id: "file_shelf", name: "File Shelf", category: "Productivity", summary: "Park files mid-drag, convert or zip them in place, then drop anywhere cleanly." },
+  { id: "text_snippets", name: "Text Snippets", category: "Productivity", summary: "Type short abbreviations with dynamic {{date}}, {{time}}, {{uuid}} & {{clipboard}} expansion." },
+  { id: "app_shortcuts", name: "App Shortcuts", category: "Productivity", summary: "Open or switch to your favorite Mac apps instantly with dedicated global shortcuts." },
+  { id: "shortcut_cheatsheet", name: "Shortcut Cheat Sheet", category: "Keyboard & Trackpad", summary: "Instant searchable reference for every SuperiorMac & macOS keyboard shortcut." },
+  { id: "keyboard_sounds", name: "Keyboard Sounds", category: "Keyboard & Trackpad", summary: "Low-latency pure-Rust DSP mechanical switches (Topre, MX Blue/Red/Brown/Black, Model F)." },
+  { id: "keyboard_clean_mode", name: "Keyboard Clean Mode", category: "Keyboard & Trackpad", summary: "Lock your display & keyboard cleanly while wiping dust off your MacBook." },
+  { id: "mouse_cursor", name: "Mouse & Cursor", category: "Keyboard & Trackpad", summary: "Smooth mouse scrolling, natural scroll tuning & cursor spotlight highlight for demos." },
+  { id: "middle_click", name: "Middle Click", category: "Keyboard & Trackpad", summary: "Three-finger trackpad tap to middle-click links, tabs & canvas panning." },
+  { id: "trackpad_gestures", name: "Trackpad Gestures", category: "Keyboard & Trackpad", summary: "Slide along trackpad edges for volume & brightness, and tap corners to mute or play." },
+  { id: "keyboard_remapping", name: "Keyboard Remapping", category: "Keyboard & Trackpad", summary: "Zero-latency Apple hidutil Caps Lock → Hyper Key (F18) & custom key remaps." },
+  { id: "display_control", name: "Display Control", category: "Display & Sound", summary: "Built-in & external display info, Dark Mode switch, brightness & software dimming shade." },
+  { id: "audio_control", name: "Audio Control", category: "Display & Sound", summary: "CoreAudio device switcher, output/mic volume controls & Rust DSP ambient focus sounds." },
+  { id: "screen_shield", name: "Screen Share Shield", category: "Privacy & Power", summary: "Share your screen cleanly: hide Desktop icons & clutter with one click before calls." },
+  { id: "keep_awake", name: "Keep Awake", category: "Privacy & Power", summary: "Keep Mac awake on timers or automatically while Claude Code / Codex / AI agents work." },
+  { id: "battery_care", name: "Battery Care", category: "Privacy & Power", summary: "Live AppleSmartBattery wattage/health/cycles, Bluetooth batteries & auditable SMC charge limit." },
+  { id: "auto_quit", name: "Auto Quit", category: "Privacy & Power", summary: "Automatically hide or quit idle apps you haven't used for a while to save RAM & battery." },
+  { id: "screenshots_ocr", name: "Screenshots & OCR", category: "Capture & AI", summary: "Native macOS screencapture paired with 100% offline Apple Vision text recognition." },
+  { id: "screen_recorder", name: "Screen Recorder", category: "Capture & AI", summary: "Hardware-encoded screen & audio recorder ready for instant MP4 or Palette GIF export." },
+  { id: "screen_tools", name: "Color & Screen Tools", category: "Capture & AI", summary: "HEX/RGB/HSL/OKLCH color picker, WCAG 2.1 AA/AAA contrast auditor & screen utilities." },
+  { id: "menu_bar", name: "Menu Bar & Stats", category: "Capture & AI", summary: "Live CPU, unified memory, storage & battery tray telemetry right in your macOS menu bar." },
+  { id: "ai_usage", name: "AI Usage Center", category: "Capture & AI", summary: "Offline-first token, session & cost tracker for Claude Code, Codex, Gemini & Cursor." },
+  { id: "config_mcp", name: "Config & MCP Server", category: "Capture & AI", summary: "Dotfiles-ready config.toml live editor, CLI & 11-tool JSON-RPC 2.0 MCP server." },
 ];
 
+function defaultPreviewConfig(): SuperiorMacConfig {
+  const modules: Record<string, boolean> = {};
+  const enabledDefaults = new Set([
+    "disk_cleanup", "file_converter", "notch_hub", "window_manager", "window_switcher",
+    "command_bar", "clipboard_history", "file_shelf", "text_snippets", "app_shortcuts",
+    "display_control", "audio_control", "screen_shield", "keep_awake", "battery_care",
+    "screenshots_ocr", "screen_tools", "menu_bar", "ai_usage", "config_mcp",
+  ]);
+  for (const m of PREVIEW_MODULES_DEF) {
+    modules[m.id] = enabledDefaults.has(m.id);
+  }
+  return {
+    general: {
+      launch_at_login: false,
+      theme: "light",
+      accent_color: "blue",
+      show_menu_bar_icon: true,
+      command_bar_shortcut: "Alt+Space",
+      clipboard_shortcut: "Cmd+Shift+V",
+      window_switcher_shortcut: "Alt+Tab",
+    },
+    modules,
+    notch_hub: {
+      media_auto_pause: true,
+      show_clock_at_rest: true,
+      show_ai_agent_alerts: true,
+      show_drop_shelf: true,
+    },
+    clipboard: {
+      max_items: 500,
+      poll_interval_ms: 450,
+      skip_concealed: true,
+      excluded_apps: ["com.1password.1password", "com.bitwarden.desktop", "com.apple.Passwords"],
+    },
+    keyboard_sounds: { profile: "topre", volume: 0.55, include_mouse_clicks: false },
+    battery: { charge_limit_enabled: false, charge_limit_percent: 80, pause_for_calendar_trips: false, auto_discharge_enabled: false },
+    window_manager: { gap_px: 8, show_snap_preview: true, scrolling_default_width_pct: 50 },
+    input: {
+      smooth_mouse_scroll: true,
+      reverse_mouse_scroll: false,
+      cursor_spotlight_enabled: false,
+      cursor_spotlight_radius: 140,
+      three_finger_middle_click: false,
+      gesture_left_edge_brightness: true,
+      gesture_right_edge_volume: true,
+      gesture_top_right_mute: true,
+      gesture_corner_play_pause: true,
+    },
+    app_shortcuts: [
+      { app_name: "Terminal", shortcut: "⌥⌘T" },
+      { app_name: "Finder", shortcut: "⌥⌘F" },
+      { app_name: "Safari", shortcut: "⌥⌘B" },
+    ],
+    ai_usage: { local_logs_enabled: true, poll_anthropic_limits: false, poll_openai_limits: false, lookback_days: 30 },
+    power: { keep_awake_while_ai_works: true, break_interval_minutes: 25, break_duration_seconds: 300, auto_quit_idle_minutes: 30, auto_quit_apps: ["Preview", "Calculator"] },
+    menu_bar: { show_cpu: true, show_memory: true, show_battery: true, show_network: false, refresh_interval_secs: 2 },
+    audio: { output_priority: [], input_priority: [], focus_sound: "none", focus_volume: 0.35 },
+    mcp: { allow_destructive_actions: false },
+  };
+}
+
+function loadPreviewConfig(): SuperiorMacConfig {
+  try {
+    const raw = localStorage.getItem(PREVIEW_CONFIG_KEY);
+    if (raw) return { ...defaultPreviewConfig(), ...JSON.parse(raw) };
+  } catch {
+    // ignore
+  }
+  return defaultPreviewConfig();
+}
+
+function savePreviewConfig(cfg: SuperiorMacConfig): SuperiorMacConfig {
+  try {
+    localStorage.setItem(PREVIEW_CONFIG_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore
+  }
+  return cfg;
+}
+
 const previewState = {
-  modules: [...PREVIEW_MODULES],
+  config: loadPreviewConfig(),
   notes: [
-    { id: "n1", content: "Review SuperiorMac Rust modules & MCP tools", completed: false, updated_at: new Date().toISOString() },
-    { id: "n2", content: "Verify authentic macOS HIG polish", completed: false, updated_at: new Date().toISOString() },
+    { id: "n1", content: "Review SuperiorMac 30-tool suite & MCP tools", completed: false, updated_at: new Date().toISOString() },
+    { id: "n2", content: "Verify persistent settings & macOS icons", completed: false, updated_at: new Date().toISOString() },
   ] as QuickNote[],
   clipboard: [
     { id: "c1", content: "cargo test --workspace", content_type: "code", source_app: "com.apple.Terminal", pinned: true, created_at: new Date().toISOString() },
@@ -99,34 +187,44 @@ const previewState = {
   keepAwake: { active: false, reason: null, minutes: null, pid: null } as KeepAwakeState,
   shield: { active: false, desktop_icons_hidden: false } as ShieldState,
   hyperKey: false,
-  darkMode: false,
   volume: { output_volume: 64, output_muted: false, input_volume: 75, alert_volume: 50 } as VolumeState,
 };
 
 export const api = {
-  listModules: () => call<ModuleStatus[]>("list_modules", undefined, () => [...previewState.modules]),
+  setWindowTheme: (theme: "light" | "dark" | "system") =>
+    call<void>("set_window_theme", { theme }, () => undefined),
+  getConfig: () => call<SuperiorMacConfig>("get_config", undefined, () => ({ ...previewState.config })),
+  updateConfig: (config: SuperiorMacConfig) =>
+    call<SuperiorMacConfig>("update_config", { config }, () => {
+      previewState.config = savePreviewConfig(config);
+      return { ...previewState.config };
+    }),
+  listModules: () =>
+    call<ModuleStatus[]>("list_modules", undefined, () =>
+      PREVIEW_MODULES_DEF.map((m) => ({ ...m, enabled: Boolean(previewState.config.modules[m.id]) }))
+    ),
   setModuleEnabled: (id: string, enabled: boolean) =>
     call<ModuleStatus>("set_module_enabled", { id, enabled }, () => {
-      const m = previewState.modules.find((x) => x.id === id)!;
-      m.enabled = enabled;
-      return { ...m };
+      previewState.config.modules[id] = enabled;
+      savePreviewConfig(previewState.config);
+      const def = PREVIEW_MODULES_DEF.find((x) => x.id === id)!;
+      return { ...def, enabled };
     }),
   getConfigToml: () =>
     call<string>(
       "get_config_toml",
       undefined,
-      () => `[general]\ntheme = "system"\ncommand_bar_shortcut = "Alt+Space"\n\n[ai_usage]\nlocal_logs_enabled = true\npoll_anthropic_limits = false\npoll_openai_limits = false\n\n[mcp]\nallow_destructive_actions = false\n`
+      () => `[general]\ntheme = "${previewState.config.general.theme}"\ncommand_bar_shortcut = "Alt+Space"\n\n[notch_hub]\nmedia_auto_pause = ${previewState.config.notch_hub.media_auto_pause}\n\n[ai_usage]\nlocal_logs_enabled = true\npoll_anthropic_limits = false\npoll_openai_limits = false\n`
     ),
-  updateConfigToml: (raw: string) => call<unknown>("update_config_toml", { raw }, () => ({ ok: true })),
+  updateConfigToml: (raw: string) => call<SuperiorMacConfig>("update_config_toml", { raw }, () => previewState.config),
   getConfigPath: () => call<string>("get_config_path", undefined, () => "~/.config/superiormac/config.toml"),
   listActions: (query?: string) =>
     call<ActionSpec[]>("list_actions", { query }, () => [
       { id: "timer.pomodoro", module: "notch_hub", title: "Start 25m Pomodoro", description: "Starts a 25-minute focus timer in Notch Hub.", destructive: false },
-      { id: "power.keep_awake_on", module: "power_focus", title: "Keep Mac Awake (60m)", description: "Prevents display and system sleep for 60 minutes.", destructive: false },
+      { id: "power.keep_awake_on", module: "keep_awake", title: "Keep Mac Awake (60m)", description: "Prevents display and system sleep for 60 minutes.", destructive: false },
       { id: "shield.toggle", module: "screen_shield", title: "Toggle Screen Share Shield", description: "Hides or restores Desktop icons cleanly.", destructive: false },
-      { id: "display.dark_mode", module: "display_control", title: "Toggle macOS Dark Mode", description: "Switches Light and Dark appearance.", destructive: false },
-      { id: "window.left", module: "window_snapping", title: "Snap Window Left Half", description: "Snaps active window to left half.", destructive: false },
-      { id: "window.maximize", module: "window_snapping", title: "Maximize Window", description: "Fills the active screen with configured gap.", destructive: false },
+      { id: "window.left", module: "window_manager", title: "Snap Window Left Half", description: "Snaps active window to left half.", destructive: false },
+      { id: "window.maximize", module: "window_manager", title: "Maximize Window", description: "Fills the active screen with configured gap.", destructive: false },
     ]),
   runAction: (actionId: string) =>
     call<string>("run_action", { actionId }, () => `Executed ${actionId}`),
@@ -148,8 +246,7 @@ export const api = {
         { id: "timer.pomodoro", kind: "action", title: "Start 25m Pomodoro", subtitle: "Notch Hub focus timer", payload: "timer.pomodoro", score: 80 },
         { id: "shield.toggle", kind: "action", title: "Toggle Screen Share Shield", subtitle: "Hide/restore Desktop icons", payload: "shield.toggle", score: 75 },
         { id: "power.keep_awake_on", kind: "action", title: "Keep Mac Awake (60m)", subtitle: "Prevent sleep via caffeinate", payload: "power.keep_awake_on", score: 72 },
-        { id: "window.left", kind: "action", title: "Snap Window Left Half", subtitle: "Window Snapping", payload: "window.left", score: 70 },
-        { id: "display.dark_mode", kind: "action", title: "Toggle macOS Dark Mode", subtitle: "Display Control", payload: "display.dark_mode", score: 68 },
+        { id: "window.left", kind: "action", title: "Snap Window Left Half", subtitle: "Window Manager", payload: "window.left", score: 70 },
       ];
       return [...res, ...actions.filter((a) => !q || a.title.toLowerCase().includes(q.toLowerCase()))];
     }),
@@ -169,7 +266,7 @@ export const api = {
       disk_total_gb: 494.3,
       disk_pct: 77.9,
       uptime_secs: 42310,
-      dark_mode: previewState.darkMode,
+      dark_mode: previewState.config.general.theme === "dark",
       desktop_icons_hidden: previewState.shield.active,
     })),
   getBatteryStatus: () =>
@@ -193,7 +290,7 @@ export const api = {
     })),
   getAccessoryBatteries: () =>
     call<AccessoryBattery[]>("get_accessory_batteries", undefined, () => [
-      { name: "AirPods Pro", kind: "Headphones", battery_percent: null, left_percent: 94, right_percent: 91, case_percent: 80, connected: true },
+      { name: "AirPods Pro 2", kind: "Headphones", battery_percent: null, left_percent: 94, right_percent: 91, case_percent: 80, connected: true },
     ]),
   getNotchHub: () =>
     call<NotchHubSnapshot>("get_notch_hub", undefined, () => ({
@@ -236,7 +333,7 @@ export const api = {
 
   listWindows: () =>
     call<WindowInfo[]>("list_windows", undefined, () => [
-      { app_name: "SuperiorMac", bundle_id: "dev.superiormac.app", title: "SuperiorMac", pid: 1001, x: 140, y: 80, width: 1140, height: 760, is_frontmost: true },
+      { app_name: "SuperiorMac", bundle_id: "dev.superiormac.desktop", title: "SuperiorMac", pid: 1001, x: 140, y: 80, width: 1140, height: 760, is_frontmost: true },
       { app_name: "Terminal", bundle_id: "com.apple.Terminal", title: "zsh — SuperMac", pid: 1002, x: 40, y: 60, width: 820, height: 560, is_frontmost: false },
       { app_name: "Finder", bundle_id: "com.apple.finder", title: "Developer", pid: 1003, x: 220, y: 120, width: 920, height: 600, is_frontmost: false },
     ]),
@@ -373,11 +470,7 @@ export const api = {
     call<DisplayInfo[]>("list_displays", undefined, () => [
       { id: "display-0", name: "Built-in Liquid Retina Display", resolution: "2560 x 1664 Retina", is_builtin: true, is_retina: true, is_main: true, connection_type: "internal" },
     ]),
-  toggleDarkMode: () =>
-    call<boolean>("toggle_dark_mode", undefined, () => {
-      previewState.darkMode = !previewState.darkMode;
-      return previewState.darkMode;
-    }),
+  toggleDarkMode: () => call<boolean>("toggle_dark_mode", undefined, () => true),
   nudgeBrightness: (up: boolean) => call<void>("nudge_brightness", { up }, () => undefined),
   setDisplayDimming: (pct: number) => call<number>("set_display_dimming", { pct }, () => pct),
 
@@ -411,6 +504,7 @@ export const api = {
       previewState.keepAwake = { active: false, minutes: null, reason: null, pid: null };
       return previewState.keepAwake;
     }),
+  detectActiveAiAgents: () => call<string[]>("detect_active_ai_agents", undefined, () => ["Claude Code", "Gemini CLI"]),
   toggleScreenShield: () =>
     call<ShieldState>("toggle_screen_shield", undefined, () => {
       previewState.shield = { active: !previewState.shield.active, desktop_icons_hidden: !previewState.shield.desktop_icons_hidden };

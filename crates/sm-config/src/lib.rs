@@ -4,143 +4,201 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// All 24 SuperiorMac modules with stable IDs for TOML config, CLI, MCP, and UI.
+/// All 30 SuperiorMac modules (complete 24-tool catalogue parity + 6 power-user bonus tools).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModuleId {
-    NotchHub,
-    WidgetDock,
-    WindowSnapping,
-    ScrollingWindows,
-    WindowSwitcher,
-    CommandBar,
-    ClipboardHistory,
-    TextSnippets,
-    FileShelf,
-    KeyboardSounds,
-    InputRemapper,
-    ShortcutCheatSheet,
+    // Storage
     DiskCleanup,
     FileConverter,
+    // Notch & Widgets
+    NotchHub,
+    WidgetDock,
+    // Windows
+    WindowManager,
+    WindowSwitcher,
+    // Productivity
+    CommandBar,
+    ClipboardHistory,
+    FileShelf,
+    TextSnippets,
+    AppShortcuts,
+    // Keyboard & Trackpad
+    ShortcutCheatSheet,
+    KeyboardSounds,
+    KeyboardCleanMode,
+    MouseCursor,
+    MiddleClick,
+    TrackpadGestures,
+    KeyboardRemapping,
+    // Display & Sound
+    DisplayControl,
+    AudioControl,
+    // Privacy & Power
+    ScreenShield,
+    KeepAwake,
+    BatteryCare,
+    AutoQuit,
+    // Capture, Screen & AI (SuperiorMac Extras)
     ScreenshotsOcr,
     ScreenRecorder,
     ScreenTools,
-    DisplayControl,
-    AudioControl,
-    BatteryCare,
     MenuBar,
-    PowerFocus,
-    ScreenShield,
     AiUsage,
+    ConfigMcp,
 }
 
 impl ModuleId {
     pub const ALL: &'static [ModuleId] = &[
-        ModuleId::NotchHub,
-        ModuleId::WidgetDock,
-        ModuleId::WindowSnapping,
-        ModuleId::ScrollingWindows,
-        ModuleId::WindowSwitcher,
-        ModuleId::CommandBar,
-        ModuleId::ClipboardHistory,
-        ModuleId::TextSnippets,
-        ModuleId::FileShelf,
-        ModuleId::KeyboardSounds,
-        ModuleId::InputRemapper,
-        ModuleId::ShortcutCheatSheet,
+        // Storage
         ModuleId::DiskCleanup,
         ModuleId::FileConverter,
+        // Notch & Widgets
+        ModuleId::NotchHub,
+        ModuleId::WidgetDock,
+        // Windows
+        ModuleId::WindowManager,
+        ModuleId::WindowSwitcher,
+        // Productivity
+        ModuleId::CommandBar,
+        ModuleId::ClipboardHistory,
+        ModuleId::FileShelf,
+        ModuleId::TextSnippets,
+        ModuleId::AppShortcuts,
+        // Keyboard & Trackpad
+        ModuleId::ShortcutCheatSheet,
+        ModuleId::KeyboardSounds,
+        ModuleId::KeyboardCleanMode,
+        ModuleId::MouseCursor,
+        ModuleId::MiddleClick,
+        ModuleId::TrackpadGestures,
+        ModuleId::KeyboardRemapping,
+        // Display & Sound
+        ModuleId::DisplayControl,
+        ModuleId::AudioControl,
+        // Privacy & Power
+        ModuleId::ScreenShield,
+        ModuleId::KeepAwake,
+        ModuleId::BatteryCare,
+        ModuleId::AutoQuit,
+        // Capture, Screen & AI
         ModuleId::ScreenshotsOcr,
         ModuleId::ScreenRecorder,
         ModuleId::ScreenTools,
-        ModuleId::DisplayControl,
-        ModuleId::AudioControl,
-        ModuleId::BatteryCare,
         ModuleId::MenuBar,
-        ModuleId::PowerFocus,
-        ModuleId::ScreenShield,
         ModuleId::AiUsage,
+        ModuleId::ConfigMcp,
     ];
 
     pub fn id(self) -> &'static str {
         match self {
+            Self::DiskCleanup => "disk_cleanup",
+            Self::FileConverter => "file_converter",
             Self::NotchHub => "notch_hub",
             Self::WidgetDock => "widget_dock",
-            Self::WindowSnapping => "window_snapping",
-            Self::ScrollingWindows => "scrolling_windows",
+            Self::WindowManager => "window_manager",
             Self::WindowSwitcher => "window_switcher",
             Self::CommandBar => "command_bar",
             Self::ClipboardHistory => "clipboard_history",
-            Self::TextSnippets => "text_snippets",
             Self::FileShelf => "file_shelf",
-            Self::KeyboardSounds => "keyboard_sounds",
-            Self::InputRemapper => "input_remapper",
+            Self::TextSnippets => "text_snippets",
+            Self::AppShortcuts => "app_shortcuts",
             Self::ShortcutCheatSheet => "shortcut_cheatsheet",
-            Self::DiskCleanup => "disk_cleanup",
-            Self::FileConverter => "file_converter",
+            Self::KeyboardSounds => "keyboard_sounds",
+            Self::KeyboardCleanMode => "keyboard_clean_mode",
+            Self::MouseCursor => "mouse_cursor",
+            Self::MiddleClick => "middle_click",
+            Self::TrackpadGestures => "trackpad_gestures",
+            Self::KeyboardRemapping => "keyboard_remapping",
+            Self::DisplayControl => "display_control",
+            Self::AudioControl => "audio_control",
+            Self::ScreenShield => "screen_shield",
+            Self::KeepAwake => "keep_awake",
+            Self::BatteryCare => "battery_care",
+            Self::AutoQuit => "auto_quit",
             Self::ScreenshotsOcr => "screenshots_ocr",
             Self::ScreenRecorder => "screen_recorder",
             Self::ScreenTools => "screen_tools",
-            Self::DisplayControl => "display_control",
-            Self::AudioControl => "audio_control",
-            Self::BatteryCare => "battery_care",
             Self::MenuBar => "menu_bar",
-            Self::PowerFocus => "power_focus",
-            Self::ScreenShield => "screen_shield",
             Self::AiUsage => "ai_usage",
+            Self::ConfigMcp => "config_mcp",
         }
     }
 
     pub fn display_name(self) -> &'static str {
         match self {
+            Self::DiskCleanup => "Disk Cleanup",
+            Self::FileConverter => "File Converter",
             Self::NotchHub => "Notch Hub",
             Self::WidgetDock => "Widget Dock",
-            Self::WindowSnapping => "Window Snapping",
-            Self::ScrollingWindows => "Scrolling Windows",
+            Self::WindowManager => "Window Manager",
             Self::WindowSwitcher => "Window Switcher",
             Self::CommandBar => "Command Bar",
             Self::ClipboardHistory => "Clipboard History",
-            Self::TextSnippets => "Text Snippets",
             Self::FileShelf => "File Shelf",
-            Self::KeyboardSounds => "Keyboard Sounds",
-            Self::InputRemapper => "Hyper Key & Gestures",
+            Self::TextSnippets => "Text Snippets",
+            Self::AppShortcuts => "App Shortcuts",
             Self::ShortcutCheatSheet => "Shortcut Cheat Sheet",
-            Self::DiskCleanup => "Disk Cleanup",
-            Self::FileConverter => "File Converter",
+            Self::KeyboardSounds => "Keyboard Sounds",
+            Self::KeyboardCleanMode => "Keyboard Clean Mode",
+            Self::MouseCursor => "Mouse & Cursor",
+            Self::MiddleClick => "Middle Click",
+            Self::TrackpadGestures => "Trackpad Gestures",
+            Self::KeyboardRemapping => "Keyboard Remapping",
+            Self::DisplayControl => "Display Control",
+            Self::AudioControl => "Audio Control",
+            Self::ScreenShield => "Screen Share Shield",
+            Self::KeepAwake => "Keep Awake",
+            Self::BatteryCare => "Battery Care",
+            Self::AutoQuit => "Auto Quit",
             Self::ScreenshotsOcr => "Screenshots & OCR",
             Self::ScreenRecorder => "Screen Recorder",
-            Self::ScreenTools => "Color, Ruler & Spotlight",
-            Self::DisplayControl => "Display Control",
-            Self::AudioControl => "Audio & Focus Sounds",
-            Self::BatteryCare => "Battery Care",
+            Self::ScreenTools => "Color & Screen Tools",
             Self::MenuBar => "Menu Bar & Stats",
-            Self::PowerFocus => "Keep Awake & Focus",
-            Self::ScreenShield => "Screen Share Shield",
             Self::AiUsage => "AI Usage Center",
+            Self::ConfigMcp => "Config & MCP Server",
         }
     }
 
     pub fn category(self) -> &'static str {
         match self {
+            Self::DiskCleanup | Self::FileConverter => "Storage",
             Self::NotchHub | Self::WidgetDock => "Notch & Widgets",
-            Self::WindowSnapping | Self::ScrollingWindows | Self::WindowSwitcher => "Windows",
-            Self::CommandBar | Self::ClipboardHistory | Self::TextSnippets | Self::FileShelf => {
-                "Productivity"
+            Self::WindowManager | Self::WindowSwitcher => "Windows",
+            Self::CommandBar
+            | Self::ClipboardHistory
+            | Self::FileShelf
+            | Self::TextSnippets
+            | Self::AppShortcuts => "Productivity",
+            Self::ShortcutCheatSheet
+            | Self::KeyboardSounds
+            | Self::KeyboardCleanMode
+            | Self::MouseCursor
+            | Self::MiddleClick
+            | Self::TrackpadGestures
+            | Self::KeyboardRemapping => "Keyboard & Trackpad",
+            Self::DisplayControl | Self::AudioControl => "Display & Sound",
+            Self::ScreenShield | Self::KeepAwake | Self::BatteryCare | Self::AutoQuit => {
+                "Privacy & Power"
             }
-            Self::KeyboardSounds | Self::InputRemapper | Self::ShortcutCheatSheet => {
-                "Keyboard & Input"
-            }
-            Self::ScreenshotsOcr | Self::ScreenRecorder | Self::ScreenTools => "Capture & Screen",
-            Self::DiskCleanup | Self::FileConverter => "Storage & Files",
-            Self::DisplayControl | Self::AudioControl | Self::BatteryCare | Self::MenuBar => {
-                "System & Hardware"
-            }
-            Self::PowerFocus | Self::ScreenShield | Self::AiUsage => "Power, Privacy & AI",
+            Self::ScreenshotsOcr
+            | Self::ScreenRecorder
+            | Self::ScreenTools
+            | Self::MenuBar
+            | Self::AiUsage
+            | Self::ConfigMcp => "Capture & AI",
         }
     }
 
     pub fn from_str_id(s: &str) -> Option<Self> {
         let normalized = s.trim().to_lowercase().replace('-', "_");
+        // Back-compat aliases from v0.1.0
+        match normalized.as_str() {
+            "window_snapping" | "scrolling_windows" => return Some(Self::WindowManager),
+            "input_remapper" => return Some(Self::KeyboardRemapping),
+            "power_focus" => return Some(Self::KeepAwake),
+            _ => {}
+        }
         Self::ALL
             .iter()
             .copied()
@@ -153,10 +211,13 @@ impl ModuleId {
 pub struct SuperiorMacConfig {
     pub general: GeneralConfig,
     pub modules: BTreeMap<String, bool>,
+    pub notch_hub: NotchHubConfig,
     pub clipboard: ClipboardConfig,
     pub keyboard_sounds: KeyboardSoundsConfig,
     pub battery: BatteryConfig,
     pub window_manager: WindowManagerConfig,
+    pub input: InputConfig,
+    pub app_shortcuts: Vec<AppShortcutBinding>,
     pub ai_usage: AiUsageConfig,
     pub power: PowerConfig,
     pub menu_bar: MenuBarConfig,
@@ -186,6 +247,72 @@ impl Default for GeneralConfig {
             command_bar_shortcut: "Alt+Space".to_string(),
             clipboard_shortcut: "Cmd+Shift+V".to_string(),
             window_switcher_shortcut: "Alt+Tab".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotchHubConfig {
+    pub media_auto_pause: bool,
+    pub show_clock_at_rest: bool,
+    pub show_ai_agent_alerts: bool,
+    pub show_drop_shelf: bool,
+}
+
+impl Default for NotchHubConfig {
+    fn default() -> Self {
+        Self {
+            media_auto_pause: true,
+            show_clock_at_rest: true,
+            show_ai_agent_alerts: true,
+            show_drop_shelf: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppShortcutBinding {
+    pub app_name: String,
+    pub shortcut: String,
+}
+
+impl Default for AppShortcutBinding {
+    fn default() -> Self {
+        Self {
+            app_name: "Terminal".to_string(),
+            shortcut: "⌥⌘T".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InputConfig {
+    pub smooth_mouse_scroll: bool,
+    pub reverse_mouse_scroll: bool,
+    pub cursor_spotlight_enabled: bool,
+    pub cursor_spotlight_radius: u16,
+    pub three_finger_middle_click: bool,
+    pub gesture_left_edge_brightness: bool,
+    pub gesture_right_edge_volume: bool,
+    pub gesture_top_right_mute: bool,
+    pub gesture_corner_play_pause: bool,
+}
+
+impl Default for InputConfig {
+    fn default() -> Self {
+        Self {
+            smooth_mouse_scroll: true,
+            reverse_mouse_scroll: false,
+            cursor_spotlight_enabled: false,
+            cursor_spotlight_radius: 140,
+            three_finger_middle_click: false,
+            gesture_left_edge_brightness: true,
+            gesture_right_edge_volume: true,
+            gesture_top_right_mute: true,
+            gesture_corner_play_pause: true,
         }
     }
 }
@@ -223,7 +350,7 @@ impl Default for ClipboardConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardSoundsConfig {
-    pub profile: String, // "mx_red", "mx_blue", "mx_brown", "mx_black", "topre", "model_f", "macbook"
+    pub profile: String,
     pub volume: f32,
     pub include_mouse_clicks: bool,
 }
@@ -280,9 +407,7 @@ impl Default for WindowManagerConfig {
 #[serde(default)]
 pub struct AiUsageConfig {
     pub local_logs_enabled: bool,
-    /// Strictly opt-in: never reads Keychain or contacts Anthropic unless true.
     pub poll_anthropic_limits: bool,
-    /// Strictly opt-in: never reads ~/.codex/auth.json or contacts OpenAI unless true.
     pub poll_openai_limits: bool,
     pub lookback_days: u32,
 }
@@ -301,6 +426,7 @@ impl Default for AiUsageConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PowerConfig {
+    pub keep_awake_while_ai_works: bool,
     pub break_interval_minutes: u32,
     pub break_duration_seconds: u32,
     pub auto_quit_idle_minutes: u32,
@@ -310,10 +436,11 @@ pub struct PowerConfig {
 impl Default for PowerConfig {
     fn default() -> Self {
         Self {
+            keep_awake_while_ai_works: true,
             break_interval_minutes: 25,
             break_duration_seconds: 300,
             auto_quit_idle_minutes: 30,
-            auto_quit_apps: vec![],
+            auto_quit_apps: vec!["Preview".into(), "Calculator".into()],
         }
     }
 }
@@ -345,7 +472,7 @@ impl Default for MenuBarConfig {
 pub struct AudioConfig {
     pub output_priority: Vec<String>,
     pub input_priority: Vec<String>,
-    pub focus_sound: String, // "none" | "brown_noise" | "pink_noise" | "white_noise" | "rain"
+    pub focus_sound: String,
     pub focus_volume: f32,
 }
 
@@ -370,27 +497,28 @@ impl Default for SuperiorMacConfig {
     fn default() -> Self {
         let mut modules = BTreeMap::new();
         for m in ModuleId::ALL {
-            // Enable core non-intrusive modules by default; opt-in for heavy/hook modules.
             let enabled = matches!(
                 m,
-                ModuleId::NotchHub
-                    | ModuleId::WindowSnapping
+                ModuleId::DiskCleanup
+                    | ModuleId::FileConverter
+                    | ModuleId::NotchHub
+                    | ModuleId::WindowManager
                     | ModuleId::WindowSwitcher
                     | ModuleId::CommandBar
                     | ModuleId::ClipboardHistory
-                    | ModuleId::TextSnippets
                     | ModuleId::FileShelf
-                    | ModuleId::DiskCleanup
-                    | ModuleId::FileConverter
-                    | ModuleId::ScreenshotsOcr
-                    | ModuleId::ScreenTools
+                    | ModuleId::TextSnippets
+                    | ModuleId::AppShortcuts
                     | ModuleId::DisplayControl
                     | ModuleId::AudioControl
-                    | ModuleId::BatteryCare
-                    | ModuleId::MenuBar
-                    | ModuleId::PowerFocus
                     | ModuleId::ScreenShield
+                    | ModuleId::KeepAwake
+                    | ModuleId::BatteryCare
+                    | ModuleId::ScreenshotsOcr
+                    | ModuleId::ScreenTools
+                    | ModuleId::MenuBar
                     | ModuleId::AiUsage
+                    | ModuleId::ConfigMcp
             );
             modules.insert(m.id().to_string(), enabled);
         }
@@ -398,10 +526,17 @@ impl Default for SuperiorMacConfig {
         Self {
             general: GeneralConfig::default(),
             modules,
+            notch_hub: NotchHubConfig::default(),
             clipboard: ClipboardConfig::default(),
             keyboard_sounds: KeyboardSoundsConfig::default(),
             battery: BatteryConfig::default(),
             window_manager: WindowManagerConfig::default(),
+            input: InputConfig::default(),
+            app_shortcuts: vec![
+                AppShortcutBinding { app_name: "Terminal".into(), shortcut: "⌥⌘T".into() },
+                AppShortcutBinding { app_name: "Finder".into(), shortcut: "⌥⌘F".into() },
+                AppShortcutBinding { app_name: "Safari".into(), shortcut: "⌥⌘B".into() },
+            ],
             ai_usage: AiUsageConfig::default(),
             power: PowerConfig::default(),
             menu_bar: MenuBarConfig::default(),
@@ -436,7 +571,6 @@ impl SuperiorMacConfig {
             .with_context(|| format!("Failed to read config at {}", path.display()))?;
         let mut cfg: Self = toml::from_str(&content)
             .with_context(|| format!("Failed to parse TOML config at {}", path.display()))?;
-        // Ensure all 24 modules have entries
         for m in ModuleId::ALL {
             cfg.modules.entry(m.id().to_string()).or_insert(false);
         }
@@ -482,10 +616,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_config_contains_all_24_modules() {
+    fn default_config_contains_all_30_modules() {
         let cfg = SuperiorMacConfig::default();
-        assert_eq!(ModuleId::ALL.len(), 24);
-        assert_eq!(cfg.modules.len(), 24);
+        assert_eq!(ModuleId::ALL.len(), 30);
+        assert_eq!(cfg.modules.len(), 30);
         assert!(!cfg.ai_usage.poll_anthropic_limits);
         assert!(!cfg.ai_usage.poll_openai_limits);
     }

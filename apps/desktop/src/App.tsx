@@ -1,25 +1,21 @@
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  Camera,
-  Clipboard,
-  Command,
-  Cpu,
-  FileCode2,
-  LayoutGrid,
-  Moon,
-  PanelLeft,
-  Search,
-  Sun,
-} from "lucide-react";
+import { Command, Moon, Search, Sun } from "lucide-react";
 import { api, isTauriRuntime } from "./api";
 import { CleanModeOverlay, CommandBarModal } from "./components/MacControls";
+import { MacToolIcon } from "./components/ToolIcons";
 import { CaptureFilesPage } from "./pages/CaptureFilesPage";
 import { ConfigMcpPage } from "./pages/ConfigMcpPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { ProductivityPage } from "./pages/ProductivityPage";
 import { SystemPowerAiPage } from "./pages/SystemPowerAiPage";
 import { WindowsInputPage } from "./pages/WindowsInputPage";
-import type { BatteryStatus, ModuleStatus, NotchHubSnapshot, SystemSnapshot } from "./types";
+import type {
+  BatteryStatus,
+  ModuleStatus,
+  NotchHubSnapshot,
+  SuperiorMacConfig,
+  SystemSnapshot,
+} from "./types";
 
 type PageId = "overview" | "productivity" | "windows" | "capture" | "system" | "config";
 
@@ -27,23 +23,41 @@ const NAV_ITEMS: {
   id: PageId;
   label: string;
   section: string;
-  color: string;
-  icon: React.ReactNode;
+  iconId: string;
 }[] = [
-  { id: "overview", label: "Overview", section: "General", color: "linear-gradient(180deg,#0A84FF,#0055D4)", icon: <LayoutGrid size={13} /> },
-  { id: "productivity", label: "Notch, Clipboard & Shelf", section: "Tools", color: "linear-gradient(180deg,#FF9F0A,#D97706)", icon: <Clipboard size={13} /> },
-  { id: "windows", label: "Windows & Keyboard", section: "Tools", color: "linear-gradient(180deg,#5E5CE6,#3F3CC9)", icon: <PanelLeft size={13} /> },
-  { id: "capture", label: "Capture, Color & Files", section: "Tools", color: "linear-gradient(180deg,#30B0C7,#178299)", icon: <Camera size={13} /> },
-  { id: "system", label: "System, Battery & AI", section: "Tools", color: "linear-gradient(180deg,#30D158,#1FA340)", icon: <Cpu size={13} /> },
-  { id: "config", label: "Config & MCP Server", section: "Developer", color: "linear-gradient(180deg,#8E8E93,#636366)", icon: <FileCode2 size={13} /> },
+  { id: "overview", label: "Explore All 30 Tools", section: "General", iconId: "widget_dock" },
+  { id: "productivity", label: "Notch, Clipboard & Shelf", section: "Tools", iconId: "clipboard_history" },
+  { id: "windows", label: "Windows, Input & Trackpad", section: "Tools", iconId: "window_manager" },
+  { id: "capture", label: "Storage, Capture & Color", section: "Tools", iconId: "file_converter" },
+  { id: "system", label: "Display, Sound, Battery & AI", section: "Tools", iconId: "battery_care" },
+  { id: "config", label: "Config & MCP Server", section: "Developer", iconId: "config_mcp" },
 ];
+
+const THEME_CACHE_KEY = "superiormac_theme_v1";
+
+function resolveTheme(mode: "system" | "light" | "dark"): "light" | "dark" {
+  if (mode === "dark" || mode === "light") return mode;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function applyThemeToDom(resolved: "light" | "dark") {
+  document.documentElement.setAttribute("data-theme", resolved);
+  document.documentElement.style.colorScheme = resolved;
+}
 
 export default function App() {
   const [page, setPage] = useState<PageId>("overview");
-  const [theme, setTheme] = useState<"light" | "dark">(() =>
-    window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-  );
+  const [theme, setTheme] = useState<"light" | "dark">(() => {
+    try {
+      const cached = localStorage.getItem(THEME_CACHE_KEY);
+      if (cached === "dark" || cached === "light") return cached;
+    } catch {
+      // ignore
+    }
+    return resolveTheme("system");
+  });
   const [sidebarFilter, setSidebarFilter] = useState("");
+  const [config, setConfig] = useState<SuperiorMacConfig | null>(null);
   const [modules, setModules] = useState<ModuleStatus[]>([]);
   const [system, setSystem] = useState<SystemSnapshot | null>(null);
   const [battery, setBattery] = useState<BatteryStatus | null>(null);
@@ -57,28 +71,52 @@ export default function App() {
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2800);
   }, []);
 
-  const refreshCore = useCallback(async () => {
-    const [m, s, b, hub] = await Promise.all([
-      api.listModules(),
-      api.getSystemSnapshot(),
-      api.getBatteryStatus(),
-      api.getNotchHub(),
-    ]);
-    setModules(m);
-    setSystem(s);
-    setBattery(b);
-    setNotchHub(hub);
+  // Load persisted config + modules once on mount (never overwritten by telemetry timer!)
+  const loadConfigAndModules = useCallback(async () => {
+    try {
+      const [cfg, mods] = await Promise.all([api.getConfig(), api.listModules()]);
+      setConfig(cfg);
+      setModules(mods);
+      const resolved = resolveTheme(cfg.general.theme);
+      setTheme(resolved);
+      applyThemeToDom(resolved);
+      try {
+        localStorage.setItem(THEME_CACHE_KEY, resolved);
+      } catch {
+        // ignore
+      }
+      await api.setWindowTheme(cfg.general.theme).catch(() => {});
+    } catch (e) {
+      showToast(`Failed to load settings: ${String(e)}`);
+    }
+  }, [showToast]);
+
+  // Separate lightweight telemetry poller (runs async on Rust worker pool, never blocks UI or clobbers switches)
+  const refreshTelemetry = useCallback(async () => {
+    try {
+      const [s, b, hub] = await Promise.all([
+        api.getSystemSnapshot(),
+        api.getBatteryStatus(),
+        api.getNotchHub(),
+      ]);
+      setSystem(s);
+      setBattery(b);
+      setNotchHub(hub);
+    } catch {
+      // ignore transient telemetry errors
+    }
   }, []);
 
   useEffect(() => {
-    refreshCore();
-    const id = setInterval(refreshCore, 4000);
-    return () => clearInterval(id);
-  }, [refreshCore]);
+    applyThemeToDom(theme);
+  }, [theme]);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
+    loadConfigAndModules();
+    refreshTelemetry();
+    const id = setInterval(refreshTelemetry, 5000);
+    return () => clearInterval(id);
+  }, [loadConfigAndModules, refreshTelemetry]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -91,11 +129,64 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const handleToggleModule = async (id: string, enabled: boolean) => {
-    const updated = await api.setModuleEnabled(id, enabled);
-    setModules((prev) => prev.map((m) => (m.id === id ? updated : m)));
-    showToast(`${updated.name} ${enabled ? "enabled" : "disabled"}`);
-  };
+  const persistConfig = useCallback(
+    async (updater: (prev: SuperiorMacConfig) => SuperiorMacConfig, toastMsg?: string) => {
+      setConfig((prev) => {
+        if (!prev) return prev;
+        const next = updater(prev);
+        api
+          .updateConfig(next)
+          .then((saved) => {
+            setConfig(saved);
+            if (toastMsg) showToast(toastMsg);
+          })
+          .catch((e) => showToast(`Save failed: ${String(e)}`));
+        return next;
+      });
+    },
+    [showToast]
+  );
+
+  const handleToggleTheme = useCallback(async () => {
+    const next: "light" | "dark" = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    applyThemeToDom(next);
+    try {
+      localStorage.setItem(THEME_CACHE_KEY, next);
+    } catch {
+      // ignore
+    }
+    await api.setWindowTheme(next).catch(() => {});
+    if (config) {
+      const updated: SuperiorMacConfig = {
+        ...config,
+        general: { ...config.general, theme: next },
+      };
+      setConfig(updated);
+      await api.updateConfig(updated).catch(() => {});
+    }
+    showToast(`Switched to ${next === "dark" ? "Dark" : "Light"} Mode (saved)`);
+  }, [theme, config, showToast]);
+
+  const handleToggleModule = useCallback(
+    async (id: string, enabled: boolean) => {
+      // Optimistic immediate UI response
+      setModules((prev) => prev.map((m) => (m.id === id ? { ...m, enabled } : m)));
+      setConfig((prev) =>
+        prev ? { ...prev, modules: { ...prev.modules, [id]: enabled } } : prev
+      );
+      try {
+        const updated = await api.setModuleEnabled(id, enabled);
+        setModules((prev) => prev.map((m) => (m.id === id ? updated : m)));
+        showToast(`${updated.name} ${enabled ? "enabled" : "disabled"}`);
+      } catch (e) {
+        // Revert on error
+        setModules((prev) => prev.map((m) => (m.id === id ? { ...m, enabled: !enabled } : m)));
+        showToast(`Could not toggle module: ${String(e)}`);
+      }
+    },
+    [showToast]
+  );
 
   const activeNav = NAV_ITEMS.find((n) => n.id === page) ?? NAV_ITEMS[0];
   const enabledCount = modules.filter((m) => m.enabled).length;
@@ -123,7 +214,7 @@ export default function App() {
           <input
             id="sidebar-tool-filter"
             name="sidebar-tool-filter"
-            placeholder="Filter tools..."
+            placeholder="Filter pages..."
             value={sidebarFilter}
             onChange={(e) => setSidebarFilter(e.target.value)}
           />
@@ -143,14 +234,14 @@ export default function App() {
                     className={`mac-nav-item ${page === item.id ? "active" : ""}`}
                     onClick={() => setPage(item.id)}
                   >
-                    <span className="mac-icon-squircle" style={{ background: item.color }}>
-                      {item.icon}
-                    </span>
+                    <MacToolIcon id={item.iconId} size={22} />
                     <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {item.label}
                     </span>
                     {item.id === "overview" && (
-                      <span className="mac-nav-count tabular">{enabledCount}/24</span>
+                      <span className="mac-nav-count tabular">
+                        {enabledCount}/{modules.length || 30}
+                      </span>
                     )}
                   </button>
                 ))}
@@ -178,9 +269,13 @@ export default function App() {
       </aside>
 
       <main className="mac-main">
-        <header className="mac-toolbar" data-tauri-drag-region>
-          <div className="mac-toolbar-title" data-tauri-drag-region>
-            <span>{activeNav.label}</span>
+        {/* IMPORTANT: data-tauri-drag-region is ONLY on .mac-toolbar-drag so buttons ALWAYS receive clicks! */}
+        <header className="mac-toolbar">
+          <div className="mac-toolbar-drag" data-tauri-drag-region>
+            <MacToolIcon id={activeNav.iconId} size={24} />
+            <span className="mac-toolbar-title" data-tauri-drag-region>
+              {activeNav.label}
+            </span>
           </div>
 
           <div className="mac-toolbar-actions">
@@ -189,11 +284,12 @@ export default function App() {
             </button>
             <button
               type="button"
-              className="mac-btn subtle"
+              className="mac-btn"
               aria-label="Toggle theme"
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              onClick={handleToggleTheme}
             >
-              {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+              {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
+              {theme === "dark" ? "Light" : "Dark"}
             </button>
           </div>
         </header>
@@ -205,29 +301,48 @@ export default function App() {
               system={system}
               battery={battery}
               notchHub={notchHub}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
               onToggleModule={handleToggleModule}
               onOpenCommandBar={() => setCmdOpen(true)}
-              onRefresh={refreshCore}
+              onOpenCleanMode={() => setCleanMode(true)}
+              onRefresh={refreshTelemetry}
               onToast={showToast}
               onNavigate={(p) => setPage(p as PageId)}
             />
           )}
           {page === "productivity" && (
-            <ProductivityPage onToast={showToast} onRefreshHub={refreshCore} />
+            <ProductivityPage
+              config={config}
+              onUpdateConfig={persistConfig}
+              onToast={showToast}
+              onRefreshHub={refreshTelemetry}
+            />
           )}
-          {page === "windows" && <WindowsInputPage onToast={showToast} />}
+          {page === "windows" && (
+            <WindowsInputPage
+              config={config}
+              onUpdateConfig={persistConfig}
+              onOpenCleanMode={() => setCleanMode(true)}
+              onToast={showToast}
+            />
+          )}
           {page === "capture" && <CaptureFilesPage onToast={showToast} />}
           {page === "system" && (
             <SystemPowerAiPage
+              config={config}
+              onUpdateConfig={persistConfig}
+              theme={theme}
+              onToggleTheme={handleToggleTheme}
               system={system}
               battery={battery}
-              onRefresh={refreshCore}
+              onRefresh={refreshTelemetry}
               onOpenCleanMode={() => setCleanMode(true)}
               onToast={showToast}
             />
           )}
           {page === "config" && (
-            <ConfigMcpPage onToast={showToast} onConfigSaved={refreshCore} />
+            <ConfigMcpPage onToast={showToast} onConfigSaved={loadConfigAndModules} />
           )}
         </div>
       </main>
@@ -236,7 +351,7 @@ export default function App() {
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
         onToast={showToast}
-        onRefresh={refreshCore}
+        onRefresh={refreshTelemetry}
       />
       <CleanModeOverlay open={cleanMode} onClose={() => setCleanMode(false)} />
 

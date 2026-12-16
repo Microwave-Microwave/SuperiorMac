@@ -5,18 +5,25 @@ import {
   Copy,
   FolderOpen,
   Pin,
+  Play,
   Plus,
   Search,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { api, formatBytes } from "../api";
-import type { ClipboardEntry, QuickNote, ShelfItem, TextSnippet } from "../types";
+import { MacSwitch } from "../components/MacControls";
+import { MacToolIcon } from "../components/ToolIcons";
+import type { ClipboardEntry, QuickNote, ShelfItem, SuperiorMacConfig, TextSnippet } from "../types";
 
 export function ProductivityPage({
+  config,
+  onUpdateConfig,
   onToast,
   onRefreshHub,
 }: {
+  config: SuperiorMacConfig | null;
+  onUpdateConfig: (updater: (prev: SuperiorMacConfig) => SuperiorMacConfig, toastMsg?: string) => void;
   onToast: (msg: string) => void;
   onRefreshHub: () => void;
 }) {
@@ -30,6 +37,8 @@ export function ProductivityPage({
   const [shelfPath, setShelfPath] = useState("");
   const [notes, setNotes] = useState<QuickNote[]>([]);
   const [noteInput, setNoteInput] = useState("");
+  const [newAppName, setNewAppName] = useState("");
+  const [newAppKey, setNewAppKey] = useState("");
 
   const loadAll = async () => {
     setClips(await api.listClipboard(clipQuery || undefined));
@@ -44,13 +53,67 @@ export function ProductivityPage({
 
   return (
     <div className="mac-page-max">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div className="mac-section-header" style={{ margin: 0 }}>
-          Clipboard History (SQLite · Auto-Skips Password Managers & Concealed Types)
+      <div className="mac-section-header">Notch Hub & Media Auto Pause (Persisted)</div>
+      <div className="mac-card">
+        <div className="mac-row">
+          <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+            <MacToolIcon id="notch_hub" size={32} />
+            <div>
+              <div className="mac-row-label">Media Auto Pause</div>
+              <div className="mac-row-sub">
+                Automatically pauses Music or Spotify when a browser video starts, and resumes when it pauses.
+              </div>
+            </div>
+          </div>
+          <MacSwitch
+            checked={Boolean(config?.notch_hub.media_auto_pause)}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, notch_hub: { ...c.notch_hub, media_auto_pause: v } }),
+                `Media Auto Pause ${v ? "enabled" : "disabled"}`
+              )
+            }
+          />
         </div>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">AI Agent Status & Done Cards in Notch</div>
+            <div className="mac-row-sub">Surface Claude Code, Codex & Gemini session states in Notch Hub.</div>
+          </div>
+          <MacSwitch
+            checked={Boolean(config?.notch_hub.show_ai_agent_alerts)}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, notch_hub: { ...c.notch_hub, show_ai_agent_alerts: v } }),
+                "Saved Notch Hub preference"
+              )
+            }
+          />
+        </div>
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">Widget Dock Edge Peek</div>
+            <div className="mac-row-sub">Show quick notes, clipboard & live battery above the macOS Dock.</div>
+          </div>
+          <MacSwitch
+            checked={Boolean(config?.notch_hub.show_drop_shelf)}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, notch_hub: { ...c.notch_hub, show_drop_shelf: v } }),
+                "Saved Widget Dock preference"
+              )
+            }
+          />
+        </div>
+      </div>
+
+      <div className="mac-row-header">
+        <div className="mac-section-header" style={{ margin: 0 }}>
+          Clipboard History (SQLite · Skips Password Managers)
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <span className="mac-badge green">
-            <ShieldCheck size={12} /> 1Password / Bitwarden / Keychain Excluded
+            <ShieldCheck size={12} /> Password Managers Excluded
           </span>
           <button
             type="button"
@@ -75,6 +138,8 @@ export function ProductivityPage({
               style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)" }}
             />
             <input
+              id="clipboard-search"
+              name="clipboard-search"
               className="mac-input"
               style={{ paddingLeft: 30 }}
               placeholder="Search clipboard history..."
@@ -87,7 +152,7 @@ export function ProductivityPage({
           </button>
         </div>
 
-        <div style={{ maxHeight: 250, overflowY: "auto" }}>
+        <div style={{ maxHeight: 240, overflowY: "auto" }}>
           {clips.length === 0 ? (
             <div style={{ padding: 20, textAlign: "center", color: "var(--mac-text-tertiary)" }}>
               <Clipboard size={18} style={{ marginBottom: 4 }} />
@@ -153,12 +218,94 @@ export function ProductivityPage({
         </div>
       </div>
 
+      <div className="mac-section-header">App Shortcuts (Instant App Launcher Bindings)</div>
+      <div className="mac-card">
+        <div className="mac-row">
+          <div style={{ display: "flex", gap: 8, flex: 1 }}>
+            <input
+              className="mac-input"
+              placeholder="App name (e.g. Safari, Slack, Xcode)"
+              value={newAppName}
+              onChange={(e) => setNewAppName(e.target.value)}
+            />
+            <input
+              className="mac-input mono"
+              style={{ width: 130 }}
+              placeholder="⌥⌘S"
+              value={newAppKey}
+              onChange={(e) => setNewAppKey(e.target.value)}
+            />
+          </div>
+          <button
+            type="button"
+            className="mac-btn primary"
+            onClick={() => {
+              if (!newAppName.trim() || !newAppKey.trim()) return;
+              const appName = newAppName.trim();
+              const shortcut = newAppKey.trim();
+              onUpdateConfig(
+                (c) => ({
+                  ...c,
+                  app_shortcuts: [...c.app_shortcuts, { app_name: appName, shortcut }],
+                }),
+                `Bound ${shortcut} → ${appName}`
+              );
+              setNewAppName("");
+              setNewAppKey("");
+            }}
+          >
+            <Plus size={13} /> Add Shortcut
+          </button>
+        </div>
+
+        {(config?.app_shortcuts ?? []).map((b, idx) => (
+          <div key={`${b.app_name}-${idx}`} className="mac-row">
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <MacToolIcon id="app_shortcuts" size={26} />
+              <span className="mac-row-label">{b.app_name}</span>
+              <kbd className="mac-kbd">{b.shortcut}</kbd>
+            </div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                type="button"
+                className="mac-btn subtle"
+                onClick={async () => {
+                  try {
+                    await api.launchApp(b.app_name);
+                    onToast(`Switched to ${b.app_name}`);
+                  } catch (e) {
+                    onToast(String(e));
+                  }
+                }}
+              >
+                <Play size={11} /> Launch
+              </button>
+              <button
+                type="button"
+                className="mac-btn subtle"
+                onClick={() =>
+                  onUpdateConfig(
+                    (c) => ({
+                      ...c,
+                      app_shortcuts: c.app_shortcuts.filter((_, i) => i !== idx),
+                    }),
+                    `Removed ${b.app_name} shortcut`
+                  )
+                }
+              >
+                <Trash2 size={12} />
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
       <div className="mac-section-header">
         Text Snippets (Supports {"{{date}}"}, {"{{time}}"}, {"{{uuid}}"}, {"{{clipboard}}"})
       </div>
       <div className="mac-card">
         <div className="mac-card-pad" style={{ borderBottom: "1px solid var(--mac-border)" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "130px 180px 1fr auto", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "120px 160px 1fr auto", gap: 8 }}>
             <input className="mac-input mono" placeholder=";keyword" value={kw} onChange={(e) => setKw(e.target.value)} />
             <input className="mac-input" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
             <input
@@ -231,7 +378,7 @@ export function ProductivityPage({
             <div className="mac-row">
               <input
                 className="mac-input"
-                placeholder="Paste file path to park (e.g. ~/Desktop/photo.png)"
+                placeholder="Paste file path to park..."
                 value={shelfPath}
                 onChange={(e) => setShelfPath(e.target.value)}
               />
@@ -351,6 +498,7 @@ export function ProductivityPage({
                       alignItems: "center",
                       justifyContent: "center",
                       color: "#fff",
+                      flexShrink: 0,
                     }}
                   >
                     {n.completed && <Check size={10} />}

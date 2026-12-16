@@ -774,6 +774,24 @@ impl SuperiorMacEngine {
             cfg.ai_usage.poll_anthropic_limits || cfg.ai_usage.poll_openai_limits,
         )
     }
+
+    /// Detects active AI coding agent CLI processes (Claude Code, Codex, Gemini, Cursor)
+    /// for AI-aware Keep Awake.
+    pub fn detect_active_ai_agents(&self) -> Vec<String> {
+        let out = sm_macos::run_cmd("/bin/ps", &["-eo", "comm="]).unwrap_or_default();
+        let mut found = Vec::new();
+        for (needle, label) in [
+            ("claude", "Claude Code"),
+            ("codex", "OpenAI Codex"),
+            ("gemini", "Gemini CLI"),
+            ("Cursor", "Cursor"),
+        ] {
+            if out.lines().any(|l| l.contains(needle)) {
+                found.push(label.to_string());
+            }
+        }
+        found
+    }
 }
 
 impl Drop for SuperiorMacEngine {
@@ -785,30 +803,36 @@ impl Drop for SuperiorMacEngine {
 
 fn module_description(m: ModuleId) -> &'static str {
     match m {
-        ModuleId::NotchHub => "Media controls, Pomodoro timers, quick notes & drop zone anchored to the Mac notch.",
-        ModuleId::WidgetDock => "Translucent floating macOS widgets for live stats, battery, and quick tasks.",
-        ModuleId::WindowSnapping => "Precision halves, thirds, quarters, maximize, center & undo window layouts.",
-        ModuleId::ScrollingWindows => "PaperWM/niri-inspired horizontal window strip with fluid column widths.",
-        ModuleId::WindowSwitcher => "Instant fuzzy window catalog & Alt-Tab switcher across open apps.",
-        ModuleId::CommandBar => "Unified launcher for apps, all 24 tools, inline math, snippets & clipboard.",
-        ModuleId::ClipboardHistory => "Local SQLite clipboard manager that skips password managers & concealed items.",
-        ModuleId::TextSnippets => "Reusable text templates with dynamic {{date}}, {{uuid}} & {{clipboard}} expansion.",
-        ModuleId::FileShelf => "Temporary drag-and-drop parking tray with one-click convert & archive actions.",
-        ModuleId::KeyboardSounds => "Low-latency pure-Rust DSP mechanical switch acoustics (Topre, MX Blue/Red/Brown, Model F).",
-        ModuleId::InputRemapper => "Native zero-latency macOS hidutil Caps Lock -> Hyper Key & global hotkeys.",
-        ModuleId::ShortcutCheatSheet => "Instant searchable reference for SuperiorMac & macOS keyboard shortcuts.",
-        ModuleId::DiskCleanup => "Parallel cache scanner & BLAKE3 duplicate finder with safe macOS Trash removal.",
-        ModuleId::FileConverter => "In-process Rust image/zstd/zip converter plus Apple Silicon VideoToolbox ffmpeg.",
-        ModuleId::ScreenshotsOcr => "Native macOS screencapture paired with offline Apple Vision text recognition.",
-        ModuleId::ScreenRecorder => "Hardware-encoded screen & audio recorder with local recordings library.",
-        ModuleId::ScreenTools => "HEX/RGB/HSL/OKLCH color picker, WCAG 2.1 contrast auditor, screen ruler & spotlight.",
-        ModuleId::DisplayControl => "Display enumeration, dark mode toggle, brightness control & software dimming shade.",
-        ModuleId::AudioControl => "CoreAudio device routing, system/mic volume & procedural ambient focus soundscapes.",
-        ModuleId::BatteryCare => "Live AppleSmartBattery telemetry, Bluetooth accessory batteries & auditable SMC helper.",
-        ModuleId::MenuBar => "Live CPU/RAM/Battery menu bar telemetry, calendar & tray controls.",
-        ModuleId::PowerFocus => "Native caffeinate Keep Awake, Pomodoro/break timers, Auto Quit & Clean Mode.",
-        ModuleId::ScreenShield => "One-click presentation safety: hide desktop icons & clean workspace before sharing.",
-        ModuleId::AiUsage => "Offline-first token & session tracker for Claude Code, Codex, Gemini & Cursor.",
+        ModuleId::DiskCleanup => "See what fills your disk, find BLAKE3 byte-for-byte duplicates & safely Trash caches.",
+        ModuleId::FileConverter => "Convert images, video, audio & archives locally via Rust image/zstd/zip & VideoToolbox ffmpeg.",
+        ModuleId::NotchHub => "Your notch with a purpose: timers, music, Media Auto Pause, AI agents, notes & file drop.",
+        ModuleId::WidgetDock => "Translucent floating macOS widgets for live stats, battery, clipboard & quick tasks.",
+        ModuleId::WindowManager => "Snap windows into halves, thirds, quarters & Fill the Rest, or glide in Scrolling mode.",
+        ModuleId::WindowSwitcher => "Switch to any open window across apps with live geometry & instant fuzzy search.",
+        ModuleId::CommandBar => "Open any app, run any SuperiorMac action, calculate math, snippets & clipboard from ⌘K.",
+        ModuleId::ClipboardHistory => "Searchable local SQLite clipboard history that skips password managers & concealed items.",
+        ModuleId::FileShelf => "Park files mid-drag, convert or zip them in place, then drop anywhere cleanly.",
+        ModuleId::TextSnippets => "Type short abbreviations with dynamic {{date}}, {{time}}, {{uuid}} & {{clipboard}} expansion.",
+        ModuleId::AppShortcuts => "Open or switch to your favorite Mac apps instantly with dedicated global shortcuts.",
+        ModuleId::ShortcutCheatSheet => "Instant searchable reference for every SuperiorMac & macOS keyboard shortcut.",
+        ModuleId::KeyboardSounds => "Low-latency pure-Rust DSP mechanical switches (Topre, MX Blue/Red/Brown/Black, Model F).",
+        ModuleId::KeyboardCleanMode => "Lock your display & keyboard cleanly while wiping dust off your MacBook.",
+        ModuleId::MouseCursor => "Smooth mouse scrolling, natural scroll tuning & cursor spotlight highlight for demos.",
+        ModuleId::MiddleClick => "Three-finger trackpad tap to middle-click links, tabs & canvas panning.",
+        ModuleId::TrackpadGestures => "Slide along trackpad edges for volume & brightness, and tap corners to mute or play.",
+        ModuleId::KeyboardRemapping => "Zero-latency Apple hidutil Caps Lock → Hyper Key (F18) & custom key remaps.",
+        ModuleId::DisplayControl => "Built-in & external display info, Dark Mode switch, brightness & software dimming shade.",
+        ModuleId::AudioControl => "CoreAudio device switcher, output/mic volume controls & Rust DSP ambient focus sounds.",
+        ModuleId::ScreenShield => "Share your screen cleanly: hide Desktop icons & clutter with one click before calls.",
+        ModuleId::KeepAwake => "Keep Mac awake on timers or automatically while Claude Code / Codex / AI agents work.",
+        ModuleId::BatteryCare => "Live AppleSmartBattery wattage/health/cycles, Bluetooth batteries & auditable SMC charge limit.",
+        ModuleId::AutoQuit => "Automatically hide or quit idle apps you haven't used for a while to save RAM & battery.",
+        ModuleId::ScreenshotsOcr => "Native macOS screencapture paired with 100% offline Apple Vision text recognition.",
+        ModuleId::ScreenRecorder => "Hardware-encoded screen & audio recorder ready for instant MP4 or Palette GIF export.",
+        ModuleId::ScreenTools => "HEX/RGB/HSL/OKLCH color picker, WCAG 2.1 AA/AAA contrast auditor & screen utilities.",
+        ModuleId::MenuBar => "Live CPU, unified memory, storage & battery tray telemetry right in your macOS menu bar.",
+        ModuleId::AiUsage => "Offline-first token, session & cost tracker for Claude Code, Codex, Gemini & Cursor.",
+        ModuleId::ConfigMcp => "Dotfiles-ready config.toml live editor, CLI & 11-tool JSON-RPC 2.0 MCP server.",
     }
 }
 
@@ -817,9 +841,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn engine_lists_all_24_modules_and_runs_actions() {
+    fn engine_lists_all_30_modules_and_runs_actions() {
         let engine = SuperiorMacEngine::init_ephemeral().unwrap();
-        assert_eq!(engine.list_modules().len(), 24);
+        assert_eq!(engine.list_modules().len(), 30);
         assert!(!engine.list_actions(None).is_empty());
 
         let msg = engine.run_action("timer.pomodoro").unwrap();

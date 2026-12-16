@@ -30,8 +30,16 @@ pub fn run() {
             engine: Arc::clone(&engine),
         })
         .setup(move |app| {
-            // Apply native macOS vibrancy material so the app blends seamlessly into the desktop
+            // Apply persisted theme and native macOS vibrancy material right on launch
             if let Some(window) = app.get_webview_window("main") {
+                let saved_theme = tray_engine.get_config().general.theme;
+                let tauri_theme = match saved_theme.as_str() {
+                    "dark" => Some(tauri::Theme::Dark),
+                    "light" => Some(tauri::Theme::Light),
+                    _ => None,
+                };
+                let _ = window.set_theme(tauri_theme);
+
                 #[cfg(target_os = "macos")]
                 {
                     use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
@@ -89,6 +97,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::set_window_theme,
             commands::list_modules,
             commands::set_module_enabled,
             commands::get_config,
@@ -160,6 +169,7 @@ pub fn run() {
             commands::get_keep_awake,
             commands::start_keep_awake,
             commands::stop_keep_awake,
+            commands::detect_active_ai_agents,
             commands::toggle_screen_shield,
             commands::get_ai_usage,
             commands::get_mcp_snippet,

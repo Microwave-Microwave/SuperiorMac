@@ -6,6 +6,93 @@ export interface ModuleStatus {
   summary: string;
 }
 
+export interface AppShortcutBinding {
+  app_name: string;
+  shortcut: string;
+}
+
+export interface SuperiorMacConfig {
+  general: {
+    launch_at_login: boolean;
+    theme: "system" | "light" | "dark";
+    accent_color: string;
+    show_menu_bar_icon: boolean;
+    command_bar_shortcut: string;
+    clipboard_shortcut: string;
+    window_switcher_shortcut: string;
+  };
+  modules: Record<string, boolean>;
+  notch_hub: {
+    media_auto_pause: boolean;
+    show_clock_at_rest: boolean;
+    show_ai_agent_alerts: boolean;
+    show_drop_shelf: boolean;
+  };
+  clipboard: {
+    max_items: number;
+    poll_interval_ms: number;
+    skip_concealed: boolean;
+    excluded_apps: string[];
+  };
+  keyboard_sounds: {
+    profile: string;
+    volume: number;
+    include_mouse_clicks: boolean;
+  };
+  battery: {
+    charge_limit_enabled: boolean;
+    charge_limit_percent: number;
+    pause_for_calendar_trips: boolean;
+    auto_discharge_enabled: boolean;
+  };
+  window_manager: {
+    gap_px: number;
+    show_snap_preview: boolean;
+    scrolling_default_width_pct: number;
+  };
+  input: {
+    smooth_mouse_scroll: boolean;
+    reverse_mouse_scroll: boolean;
+    cursor_spotlight_enabled: boolean;
+    cursor_spotlight_radius: number;
+    three_finger_middle_click: boolean;
+    gesture_left_edge_brightness: boolean;
+    gesture_right_edge_volume: boolean;
+    gesture_top_right_mute: boolean;
+    gesture_corner_play_pause: boolean;
+  };
+  app_shortcuts: AppShortcutBinding[];
+  ai_usage: {
+    local_logs_enabled: boolean;
+    poll_anthropic_limits: boolean;
+    poll_openai_limits: boolean;
+    lookback_days: number;
+  };
+  power: {
+    keep_awake_while_ai_works: boolean;
+    break_interval_minutes: number;
+    break_duration_seconds: number;
+    auto_quit_idle_minutes: number;
+    auto_quit_apps: string[];
+  };
+  menu_bar: {
+    show_cpu: boolean;
+    show_memory: boolean;
+    show_battery: boolean;
+    show_network: boolean;
+    refresh_interval_secs: number;
+  };
+  audio: {
+    output_priority: string[];
+    input_priority: string[];
+    focus_sound: string;
+    focus_volume: number;
+  };
+  mcp: {
+    allow_destructive_actions: boolean;
+  };
+}
+
 export interface SystemSnapshot {
   hostname: string;
   os_version: string;

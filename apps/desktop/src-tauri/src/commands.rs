@@ -18,7 +18,7 @@ use sm_modules::{
 use sm_storage::{ClipboardEntry, ColorEntry, QuickNote, ShelfItem, TextSnippet};
 use std::path::Path;
 use std::sync::Arc;
-use tauri::State;
+use tauri::{State, Theme, WebviewWindow};
 
 pub struct AppState {
     pub engine: Arc<SuperiorMacEngine>,
@@ -26,6 +26,26 @@ pub struct AppState {
 
 fn err_str(e: anyhow::Error) -> String {
     e.to_string()
+}
+
+async fn run_blocking<T: Send + 'static, F: FnOnce() -> T + Send + 'static>(
+    f: F,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+// --- Native Window Theme Sync ---
+
+#[tauri::command]
+pub fn set_window_theme(window: WebviewWindow, theme: String) -> Result<(), String> {
+    let target = match theme.as_str() {
+        "dark" => Some(Theme::Dark),
+        "light" => Some(Theme::Light),
+        _ => None,
+    };
+    window.set_theme(target).map_err(|e| e.to_string())
 }
 
 // --- Core & Config ---
@@ -85,25 +105,31 @@ pub fn list_actions(state: State<'_, AppState>, query: Option<String>) -> Vec<Ac
 }
 
 #[tauri::command]
-pub fn run_action(state: State<'_, AppState>, action_id: String) -> Result<String, String> {
-    state.engine.run_action(&action_id).map_err(err_str)
+pub async fn run_action(state: State<'_, AppState>, action_id: String) -> Result<String, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.run_action(&action_id).map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn command_bar_search(state: State<'_, AppState>, query: String) -> Vec<CommandBarResult> {
-    state.engine.command_bar_search(&query)
+pub async fn command_bar_search(
+    state: State<'_, AppState>,
+    query: String,
+) -> Result<Vec<CommandBarResult>, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.command_bar_search(&query)).await
 }
 
 #[tauri::command]
-pub fn launch_app(app_name: String) -> Result<(), String> {
-    sm_macos::windows::activate_app(&app_name).map_err(err_str)
+pub async fn launch_app(app_name: String) -> Result<(), String> {
+    run_blocking(move || sm_macos::windows::activate_app(&app_name).map_err(err_str)).await?
 }
 
 // --- Notch Hub, Timers & Notes ---
 
 #[tauri::command]
-pub fn get_notch_hub(state: State<'_, AppState>) -> NotchHubSnapshot {
-    state.engine.notch_hub_snapshot()
+pub async fn get_notch_hub(state: State<'_, AppState>) -> Result<NotchHubSnapshot, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.notch_hub_snapshot()).await
 }
 
 #[tauri::command]
@@ -117,8 +143,8 @@ pub fn stop_timer(state: State<'_, AppState>) -> TimerState {
 }
 
 #[tauri::command]
-pub fn media_control(action: String) -> Result<(), String> {
-    sm_macos::audio::media_command(&action).map_err(err_str)
+pub async fn media_control(action: String) -> Result<(), String> {
+    run_blocking(move || sm_macos::audio::media_command(&action).map_err(err_str)).await?
 }
 
 #[tauri::command]
@@ -144,47 +170,56 @@ pub fn delete_note(state: State<'_, AppState>, id: String) -> Result<(), String>
 // --- Windows & Input ---
 
 #[tauri::command]
-pub fn list_windows(state: State<'_, AppState>) -> Vec<WindowInfo> {
-    state.engine.list_windows()
+pub async fn list_windows(state: State<'_, AppState>) -> Result<Vec<WindowInfo>, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.list_windows()).await
 }
 
 #[tauri::command]
-pub fn snap_window(
+pub async fn snap_window(
     state: State<'_, AppState>,
     layout: String,
     app_name: Option<String>,
 ) -> Result<ScreenRect, String> {
-    state
-        .engine
-        .snap_window(&layout, app_name.as_deref())
-        .map_err(err_str)
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || {
+        engine
+            .snap_window(&layout, app_name.as_deref())
+            .map_err(err_str)
+    })
+    .await?
 }
 
 #[tauri::command]
-pub fn undo_window_snap(state: State<'_, AppState>) -> Result<bool, String> {
-    state.engine.undo_window_snap().map_err(err_str)
+pub async fn undo_window_snap(state: State<'_, AppState>) -> Result<bool, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.undo_window_snap().map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn scrolling_windows(
+pub async fn scrolling_windows(
     state: State<'_, AppState>,
     cmd: String,
     arg: Option<String>,
 ) -> Result<ScrollingStripState, String> {
-    state
-        .engine
-        .scrolling_windows_command(&cmd, arg.as_deref())
-        .map_err(err_str)
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || {
+        engine
+            .scrolling_windows_command(&cmd, arg.as_deref())
+            .map_err(err_str)
+    })
+    .await?
 }
 
 #[tauri::command]
-pub fn quit_app_by_name(app_name: String) -> Result<(), String> {
-    sm_macos::windows::quit_app(&app_name).map_err(err_str)
+pub async fn quit_app_by_name(app_name: String) -> Result<(), String> {
+    run_blocking(move || sm_macos::windows::quit_app(&app_name).map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn set_hyper_key(state: State<'_, AppState>, enabled: bool) -> Result<bool, String> {
-    state.engine.set_hyper_key(enabled).map_err(err_str)
+pub async fn set_hyper_key(state: State<'_, AppState>, enabled: bool) -> Result<bool, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.set_hyper_key(enabled).map_err(err_str)).await?
 }
 
 #[tauri::command]
@@ -200,16 +235,19 @@ pub fn get_cheatsheet() -> Vec<ShortcutCheatItem> {
 // --- Clipboard, Snippets & File Shelf ---
 
 #[tauri::command]
-pub fn list_clipboard(
+pub async fn list_clipboard(
     state: State<'_, AppState>,
     query: Option<String>,
 ) -> Result<Vec<ClipboardEntry>, String> {
-    let _ = state.engine.poll_clipboard_once();
-    state
-        .engine
-        .storage
-        .list_clipboard(query.as_deref(), 100)
-        .map_err(err_str)
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || {
+        let _ = engine.poll_clipboard_once();
+        engine
+            .storage
+            .list_clipboard(query.as_deref(), 100)
+            .map_err(err_str)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -323,21 +361,25 @@ pub fn preview_focus_sound(kind: String, volume: f32) {
 // --- Disk Cleanup & File Converter ---
 
 #[tauri::command]
-pub fn scan_disk_cleanup() -> DiskScanReport {
-    sm_modules::disk_cleanup::scan_cleanup_categories()
+pub async fn scan_disk_cleanup() -> Result<DiskScanReport, String> {
+    run_blocking(sm_modules::disk_cleanup::scan_cleanup_categories).await
 }
 
 #[tauri::command]
-pub fn find_disk_duplicates(
+pub async fn find_disk_duplicates(
     path: String,
     min_bytes: u64,
 ) -> Result<Vec<DuplicateGroup>, String> {
-    sm_modules::disk_cleanup::find_duplicates(Path::new(&path), min_bytes, 40).map_err(err_str)
+    run_blocking(move || {
+        sm_modules::disk_cleanup::find_duplicates(Path::new(&path), min_bytes, 40).map_err(err_str)
+    })
+    .await?
 }
 
 #[tauri::command]
-pub fn trash_path(path: String) -> Result<(), String> {
-    sm_modules::disk_cleanup::safe_trash_path(Path::new(&path)).map_err(err_str)
+pub async fn trash_path(path: String) -> Result<(), String> {
+    run_blocking(move || sm_modules::disk_cleanup::safe_trash_path(Path::new(&path)).map_err(err_str))
+        .await?
 }
 
 #[tauri::command]
@@ -346,32 +388,37 @@ pub fn list_conversion_presets() -> Vec<ConversionPreset> {
 }
 
 #[tauri::command]
-pub fn convert_file_cmd(
+pub async fn convert_file_cmd(
     input_path: String,
     target_format: String,
     out_dir: Option<String>,
 ) -> Result<ConversionResult, String> {
-    sm_modules::file_converter::convert_file(
-        Path::new(&input_path),
-        &target_format,
-        out_dir.as_deref().map(Path::new),
-    )
-    .map_err(err_str)
+    run_blocking(move || {
+        sm_modules::file_converter::convert_file(
+            Path::new(&input_path),
+            &target_format,
+            out_dir.as_deref().map(Path::new),
+        )
+        .map_err(err_str)
+    })
+    .await?
 }
 
 // --- Capture, OCR, Recorder & Color/Screen Tools ---
 
 #[tauri::command]
-pub fn capture_screenshot(state: State<'_, AppState>, mode: String) -> Result<String, String> {
-    state.engine.capture_screenshot(&mode).map_err(err_str)
+pub async fn capture_screenshot(
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<String, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.capture_screenshot(&mode).map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn run_ocr(state: State<'_, AppState>, image_path: String) -> Result<String, String> {
-    state
-        .engine
-        .ocr_file(Path::new(&image_path), &[])
-        .map_err(err_str)
+pub async fn run_ocr(state: State<'_, AppState>, image_path: String) -> Result<String, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.ocr_file(Path::new(&image_path), &[]).map_err(err_str)).await?
 }
 
 #[tauri::command]
@@ -419,33 +466,39 @@ pub fn list_colors(state: State<'_, AppState>) -> Result<Vec<ColorEntry>, String
 // --- System, Displays, Audio, Battery, Power, Shield, AI & MCP ---
 
 #[tauri::command]
-pub fn get_system_snapshot(state: State<'_, AppState>) -> SystemSnapshot {
-    state.engine.system_snapshot()
+pub async fn get_system_snapshot(state: State<'_, AppState>) -> Result<SystemSnapshot, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.system_snapshot()).await
 }
 
 #[tauri::command]
-pub fn get_battery_status(state: State<'_, AppState>) -> Result<BatteryStatus, String> {
-    state.engine.battery_status().map_err(err_str)
+pub async fn get_battery_status(state: State<'_, AppState>) -> Result<BatteryStatus, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.battery_status().map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn get_accessory_batteries(state: State<'_, AppState>) -> Vec<AccessoryBattery> {
-    state.engine.accessory_batteries()
+pub async fn get_accessory_batteries(
+    state: State<'_, AppState>,
+) -> Result<Vec<AccessoryBattery>, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.accessory_batteries()).await
 }
 
 #[tauri::command]
-pub fn list_displays(state: State<'_, AppState>) -> Result<Vec<DisplayInfo>, String> {
-    state.engine.list_displays().map_err(err_str)
+pub async fn list_displays(state: State<'_, AppState>) -> Result<Vec<DisplayInfo>, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.list_displays().map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn toggle_dark_mode() -> Result<bool, String> {
-    sm_macos::displays::toggle_dark_mode().map_err(err_str)
+pub async fn toggle_dark_mode() -> Result<bool, String> {
+    run_blocking(|| sm_macos::displays::toggle_dark_mode().map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn nudge_brightness(up: bool) -> Result<(), String> {
-    sm_macos::displays::nudge_brightness(up).map_err(err_str)
+pub async fn nudge_brightness(up: bool) -> Result<(), String> {
+    run_blocking(move || sm_macos::displays::nudge_brightness(up).map_err(err_str)).await?
 }
 
 #[tauri::command]
@@ -454,28 +507,30 @@ pub fn set_display_dimming(state: State<'_, AppState>, pct: u8) -> u8 {
 }
 
 #[tauri::command]
-pub fn list_audio_devices(state: State<'_, AppState>) -> Result<Vec<AudioDevice>, String> {
-    state.engine.list_audio_devices().map_err(err_str)
+pub async fn list_audio_devices(state: State<'_, AppState>) -> Result<Vec<AudioDevice>, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.list_audio_devices().map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn get_volume_state(state: State<'_, AppState>) -> Result<VolumeState, String> {
-    state.engine.volume_state().map_err(err_str)
+pub async fn get_volume_state(state: State<'_, AppState>) -> Result<VolumeState, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.volume_state().map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn set_output_volume(percent: u8) -> Result<(), String> {
-    sm_macos::audio::set_output_volume(percent).map_err(err_str)
+pub async fn set_output_volume(percent: u8) -> Result<(), String> {
+    run_blocking(move || sm_macos::audio::set_output_volume(percent).map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn set_output_muted(muted: bool) -> Result<(), String> {
-    sm_macos::audio::set_output_muted(muted).map_err(err_str)
+pub async fn set_output_muted(muted: bool) -> Result<(), String> {
+    run_blocking(move || sm_macos::audio::set_output_muted(muted).map_err(err_str)).await?
 }
 
 #[tauri::command]
-pub fn set_input_volume(percent: u8) -> Result<(), String> {
-    sm_macos::audio::set_input_volume(percent).map_err(err_str)
+pub async fn set_input_volume(percent: u8) -> Result<(), String> {
+    run_blocking(move || sm_macos::audio::set_input_volume(percent).map_err(err_str)).await?
 }
 
 #[tauri::command]
@@ -501,13 +556,21 @@ pub fn stop_keep_awake(state: State<'_, AppState>) -> KeepAwakeState {
 }
 
 #[tauri::command]
-pub fn toggle_screen_shield(state: State<'_, AppState>) -> Result<ShieldState, String> {
-    state.engine.toggle_screen_shield().map_err(err_str)
+pub async fn detect_active_ai_agents(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.detect_active_ai_agents()).await
 }
 
 #[tauri::command]
-pub fn get_ai_usage(state: State<'_, AppState>) -> AiUsageReport {
-    state.engine.ai_usage_report()
+pub async fn toggle_screen_shield(state: State<'_, AppState>) -> Result<ShieldState, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.toggle_screen_shield().map_err(err_str)).await?
+}
+
+#[tauri::command]
+pub async fn get_ai_usage(state: State<'_, AppState>) -> Result<AiUsageReport, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.ai_usage_report()).await
 }
 
 #[tauri::command]
