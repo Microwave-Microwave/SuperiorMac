@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SuperiorMac — 30 Open-Source Mac Tools. $0 Forever.</title>
+  <meta name="description" content="Don't give a guy from Twitter Full Disk Access. 30 Mac tools in one 9.1 MB open-source Rust app. Free forever under GNU GPLv3.">
+  <meta property="og:title" content="SuperiorMac — 30 Open-Source Mac Tools. $0 Forever.">
+  <meta property="og:description" content="30 Mac tools in an 9.1 MB open-source Rust binary. GPLv3, zero telemetry, zero license keys.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://superiormac.app/">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ─────────────────────────── Sticky Nav ─────────────────────────── -->
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <img src="assets/icon.png" alt="SuperiorMac" width="24" height="24">
+        <span>SuperiorMac</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#compare">Receipts</a>
+        <a href="#features">Highlights</a>
+        <a href="#tools">All 30 tools</a>
+        <a href="#savings">Do the math</a>
+        <a href="#trust">Trust</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#install" data-open-download="help">Install help</a>
+      </nav>
+      <div class="nav-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-open-download="split">
+          Download · $0
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+
+    <!-- ─────────────────────────── Pinned Scroll Stage ─────────────────────────── -->
+    <div class="hero-pin" id="hero-pin">
+      <section class="hero-stage" id="hero-stage">
+        <div class="hero-icons" id="hero-icons" aria-hidden="true"></div>
+
+        <!-- Initial Hero Copy -->
+        <div class="hero-content" id="hero-content">
+          <p class="hero-eyebrow">30 Mac tools. Open source.</p>
+          <h1>Don't give a guy from Twitter<br>Full Disk Access.</h1>
+          <p class="hero-lead">
+            Free forever. Read every line.
+          </p>
+          <div class="hero-cta-row">
+            <button type="button" class="btn btn-primary btn-lg" data-open-download="split">
+              Download · $0
+            </button>
+          </div>
+          <p class="hero-sub">GNU GPLv3 · <a href="https://github.com/Microwave-Microwave/SuperiorMac" target="_blank" rel="noopener" style="color:var(--link)">Source on GitHub ›</a></p>
+        </div>
+
+        <!-- Central Absorber Card (icons swoop directly into this card as you scroll) -->
+        <div class="absorb-wrap">
+          <div class="absorb-card" id="absorb-card">
+            <div class="absorb-ring">
+              <div class="absorb-glow" id="absorb-glow"></div>
+              <img class="absorb-icon" id="absorb-icon" src="assets/icon.png" alt="SuperiorMac" width="92" height="92">
+            </div>
+            <h2>30 tools. $0.</h2>
+            <p class="absorb-sub">One open-source Rust app.</p>
+            <div class="absorb-meter">
+              <div class="absorb-meter-fill" id="absorb-meter-fill"></div>
+            </div>
+            <div class="absorb-pills">
+              <span class="absorb-pill" id="absorb-count">0 / 30 tools</span>
+              <span class="absorb-pill is-good" id="absorb-saved">$0 paid</span>
+            </div>
+            <button type="button" class="btn btn-primary btn-lg" data-open-download="split">
+              Download · $0
+            </button>
+          </div>
+        </div>
+
+        <a class="scroll-cue" id="scroll-cue" href="#compare">Scroll to collect the tools ↓</a>
+      </section>
+    </div>
+
+    <!-- ─────────────────────────── Receipts Table ─────────────────────────── -->
+    <section class="sec sec-alt" id="compare">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="eyebrow">Receipts</p>
+          <h2>Why pay $17 for a black box?</h2>
+          <p>Same permissions as a keylogger. Only one of us lets you read the code.</p>
+        </header>
+
+        <div class="compare-card">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th></th>
+                <th class="col-us">SuperiorMac</th>
+                <th>SuprMac ($17 Twitter app)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Price</td>
+                <td class="col-us"><span class="tag-good">$0 forever</span>No checkout. No fake countdown.</td>
+                <td class="col-them"><span class="tag-bad">$17 → $21</span>"34 licences left at this price"</td>
+              </tr>
+              <tr>
+                <td>Source code</td>
+                <td class="col-us"><span class="tag-good">GNU GPLv3</span>Audit every line. Build it yourself.</td>
+                <td class="col-them"><span class="tag-bad">Closed source</span>"Trust me bro."</td>
+              </tr>
+              <tr>
+                <td>Tools</td>
+                <td class="col-us"><strong>30</strong> (adds OCR, Recorder, Color Picker, CLI, MCP, AI Usage)</td>
+                <td class="col-them">24</td>
+              </tr>
+              <tr>
+                <td>DMG size</td>
+                <td class="col-us"><strong>9.1 MB</strong> (Rust + Tauri)</td>
+                <td class="col-them">65.7 MB (7.2× fatter)</td>
+              </tr>
+              <tr>
+                <td>Phone-home</td>
+                <td class="col-us">Zero. No license server. No account.</td>
+                <td class="col-them">"Licence validation &amp; optional online features"</td>
+              </tr>
+              <tr>
+                <td>Macs</td>
+                <td class="col-us">Unlimited</td>
+                <td class="col-them">One active Mac</td>
+              </tr>
+              <tr>
+                <td>Updates</td>
+                <td class="col-us">GitHub Releases + <code>SHA256SUMS.txt</code></td>
+                <td class="col-them">Opaque auto-updater</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="compare-footnote">
+          Measured on disk: <code>SuperiorMac-macos-arm64.dmg</code> (9.1 MB) vs. <code>SuprMac-1.0.1.dmg</code> (65.7 MB).
+        </p>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── Highlights ─────────────────────────── -->
+    <section class="sec" id="features">
+      <div class="wrap-wide">
+        <header class="sec-head">
+          <p class="eyebrow">Built in Rust</p>
+          <h2>30 tools. Zero bloat.</h2>
+        </header>
+
+        <div class="showcase-grid">
+          <article class="showcase-card span-2">
+            <div>
+              <p class="showcase-kicker">Notch Hub + Media Auto Pause</p>
+              <h3>Your notch, minus the $17 black box.</h3>
+              <p>Now Playing, Pomodoro, Quick Notes, File Shelf, and auto-pause for Music &amp; Spotify.</p>
+            </div>
+            <div class="demo-notch" aria-hidden="true">
+              <div class="notch-pill">
+                <div class="notch-left">
+                  <span class="notch-dot"></span>
+                  <div>
+                    <div><strong>SuperiorMac</strong> · Notch Hub</div>
+                    <div class="notch-meta">0 telemetry packets sent</div>
+                  </div>
+                </div>
+                <span class="notch-meta">24:59</span>
+              </div>
+              <div class="notch-chips">
+                <span class="notch-chip">Now Playing</span>
+                <span class="notch-chip">Media Auto Pause</span>
+                <span class="notch-chip">Pomodoro</span>
+                <span class="notch-chip">File Shelf</span>
+                <span class="notch-chip">Quick Notes</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="showcase-card">
+            <div>
+              <p class="showcase-kicker">Not in SuprMac</p>
+              <h3>CLI, MCP Server &amp; AI Usage.</h3>
+              <p>Track Claude Code, Codex, Gemini &amp; Cursor. Script your Mac via <code>sm</code>, <code>sm-mcp</code>, and plain TOML.</p>
+            </div>
+            <div class="demo-code">
+              <div><span class="dim">$</span> <span class="acc">sm</span> status</div>
+              <div><span class="ok">✓</span> 30 modules · 9.1 MB · 0 license checks</div>
+              <div><span class="dim">$</span> <span class="acc">sm</span> mcp serve <span class="str">--stdio</span></div>
+              <div><span class="ok">✓</span> sm-mcp ready (local only)</div>
+            </div>
+          </article>
+
+          <article class="showcase-card">
+            <div>
+              <p class="showcase-kicker">Not in SuprMac</p>
+              <h3>Vision OCR, Recorder &amp; Per-App Volume.</h3>
+              <p>Local Apple Vision OCR, MP4/GIF capture, OKLCH color picker, and per-app volume without paying $49.</p>
+            </div>
+            <div class="demo-stats-row">
+              <div class="mini-stat">
+                <strong>30</strong>
+                <span>Tools</span>
+              </div>
+              <div class="mini-stat">
+                <strong>9.1 MB</strong>
+                <span>DMG</span>
+              </div>
+              <div class="mini-stat">
+                <strong>$0</strong>
+                <span>GPLv3</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="showcase-card">
+            <div>
+              <p class="showcase-kicker">Windows</p>
+              <h3>Snap or scroll.</h3>
+              <p>Halves, thirds, custom layouts, horizontal scrolling windows, and fast keyboard switching.</p>
+            </div>
+          </article>
+
+          <article class="showcase-card">
+            <div>
+              <p class="showcase-kicker">Productivity &amp; Input</p>
+              <h3>Your keystrokes stay local.</h3>
+              <p><code>⌘⇧V</code> SQLite clipboard, <code>⌥Space</code> command bar, snippets, Hyper Key, 3-finger middle click, 8 switch sound packs.</p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── All 30 Tools ─────────────────────────── -->
+    <section class="sec sec-alt" id="tools">
+      <div class="wrap-wide">
+        <header class="sec-head">
+          <p class="eyebrow">All 30 tools</p>
+          <h2>Everything he sells. Plus six more.</h2>
+        </header>
+
+        <div class="filter-bar" id="tool-filters" role="tablist" aria-label="Filter tools"></div>
+        <div class="tools-grid" id="tools-grid"></div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── Do the Math ─────────────────────────── -->
+    <section class="sec" id="savings">
+      <div class="wrap-wide">
+        <header class="sec-head">
+          <p class="eyebrow">Do the math</p>
+          <h2>Saving $17 is still $17.</h2>
+          <p>Check the paid apps you'd otherwise buy — including SuprMac.</p>
+        </header>
+
+        <div class="savings-grid">
+          <div class="app-picker" id="app-picker"></div>
+
+          <aside class="savings-summary" aria-live="polite">
+            <p class="summary-count" id="calc-count">7 selected apps</p>
+            <div class="summary-row">
+              <span>Paying everyone else</span>
+              <strong class="strike" id="calc-total">$103.95</strong>
+            </div>
+            <div class="summary-row">
+              <span>SuperiorMac</span>
+              <strong class="zero">$0</strong>
+            </div>
+            <div class="summary-save" id="calc-save">You save $103.95 (100%)</div>
+            <button type="button" class="btn btn-primary btn-lg" style="width:100%" data-open-download="split">
+              Download · $0
+            </button>
+            <p class="summary-note">No refund policy needed. We never took your card.</p>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── Dark Trust Section ─────────────────────────── -->
+    <section class="sec-dark" id="trust">
+      <div class="wrap">
+        <header class="trust-hero">
+          <p class="trust-eyebrow">Security</p>
+          <h2>Closed source.<br>Full disk access.<br>From a guy on Twitter.</h2>
+          <p>
+            Accessibility sees your keystrokes. Screen Recording sees your screen. Clipboard sees your passwords. Don't run that on vibes.
+          </p>
+        </header>
+
+        <div class="trust-grid">
+          <article class="trust-card">
+            <h3>Don't trust us either.</h3>
+            <p>Closed apps put "no telemetry" in marketing copy. We put the Rust source on GitHub. Grep it yourself.</p>
+          </article>
+
+          <article class="trust-card">
+            <h3>Zero phone-home.</h3>
+            <p>No licence server. No accounts. No remote kill-switch. No "optional online features" fine print.</p>
+          </article>
+
+          <article class="trust-card">
+            <h3>Notarization ≠ audit.</h3>
+            <p>Apple notarization checks known malware hashes. It doesn't inspect telemetry or next week's silent auto-update.</p>
+          </article>
+
+          <article class="trust-card">
+            <h3>SHA256 &amp; GPLv3 forever.</h3>
+            <p>Updates verify against <code>SHA256SUMS.txt</code> on GitHub Releases. GPLv3 ensures nobody can paywall it later.</p>
+          </article>
+        </div>
+
+        <div class="trust-build">
+          <div>
+            <h3>Paranoid? Build it yourself.</h3>
+            <p>Compile straight from source on your own Mac in 60 seconds.</p>
+          </div>
+          <pre><code>git clone https://github.com/Microwave-Microwave/SuperiorMac
+cd SuperiorMac &amp;&amp; cargo test --workspace
+cd apps/desktop &amp;&amp; npm install &amp;&amp; npx tauri build --bundles app</code></pre>
+        </div>
+
+        <div class="trust-link-row">
+          <a class="trust-link" href="https://github.com/Microwave-Microwave/SuperiorMac/tree/main/crates" target="_blank" rel="noopener">
+            Audit crates/sm-macos on GitHub ›
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── Pricing Parody ─────────────────────────── -->
+    <section class="sec" id="pricing">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="eyebrow">Early adopter pricing</p>
+          <h2>One price. Zero.</h2>
+        </header>
+
+        <div class="pricing-card">
+          <p class="price-big">$0</p>
+          <p class="price-sub">No subscriptions. No "applicable taxes at checkout."</p>
+
+          <div class="scarcity-box">
+            <div class="scarcity-top">∞ licences left at this price</div>
+            <div class="scarcity-sub">Current price: $0 &nbsp;·&nbsp; Next price: still $0</div>
+          </div>
+
+          <ul class="price-list">
+            <li>All 30 Mac tools (6 more than the $17 app).</li>
+            <li>100% open-source Rust under GNU GPLv3.</li>
+            <li>Unlimited Macs — no keys, no DRM.</li>
+            <li>SHA256-verified releases on GitHub.</li>
+          </ul>
+
+          <button type="button" class="btn btn-primary btn-xl" style="width:100%" data-open-download="split">
+            Download · $0
+          </button>
+          <div>
+            <a class="price-alt-link" href="https://github.com/Microwave-Microwave/SuperiorMac" target="_blank" rel="noopener">
+              View source on GitHub ›
+            </a>
+          </div>
+          <p class="price-meta">macOS Apple Silicon · 9.1 MB DMG · GNU GPLv3</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── Install ─────────────────────────── -->
+    <section class="sec sec-alt" id="install">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="eyebrow">Install</p>
+          <h2>Ten seconds. No $99 Apple tax.</h2>
+          <p>Drag to Applications, right-click → Open, or run one line.</p>
+        </header>
+
+        <div class="install-frame">
+          <img src="assets/install.gif" alt="Drag SuperiorMac to Applications, right-click and Open" loading="lazy">
+        </div>
+
+        <div class="cmd-bar">
+          <code id="xattr-cmd">xattr -dr com.apple.quarantine /Applications/SuperiorMac.app</code>
+          <button type="button" class="copy-btn" id="copy-xattr">Copy</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── FAQ ─────────────────────────── -->
+    <section class="sec" id="faq">
+      <div class="wrap">
+        <header class="sec-head">
+          <p class="eyebrow">FAQ</p>
+          <h2>Quick answers.</h2>
+        </header>
+
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary>Why make this?</summary>
+            <p class="faq-answer">
+              Because paying $17 (with a fake "34 licences left" timer) to give a 65.7 MB closed-source Twitter binary Full Disk Access is crazy when an 9.1 MB open-source Rust version with 30 tools can exist for $0.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Isn't SuprMac notarized by Apple?</summary>
+            <p class="faq-answer">
+              Notarization is an automated signature scan, not a code audit. It won't tell you what telemetry gets sent or what ships in the next update. Reading the source code does.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Why is SuperiorMac 9.1 MB vs. 65.7 MB?</summary>
+            <p class="faq-answer">
+              Rust + Tauri uses macOS's native WebKit with stripped release binaries (<code>strip = true</code>). Nothing bloated, nothing hidden.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Why right-click → Open on first launch?</summary>
+            <p class="faq-answer">
+              Apple charges $99/year to suppress the unsigned-app prompt. Builds are ad-hoc signed and verified via <code>SHA256SUMS.txt</code> — or build it yourself locally in a minute.
+            </p>
+          </details>
+
+          <details class="faq-item">
+            <summary>Can someone lock this behind a paywall later?</summary>
+            <p class="faq-answer">
+              No. GNU GPLv3 requires all forks and redistributions to stay open source.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ─────────────────────────── Final CTA ─────────────────────────── -->
+    <section class="final-cta">
+      <div class="wrap">
+        <p class="eyebrow">SuperiorMac</p>
+        <h2>Stop funding black boxes.</h2>
+        <p>30 open-source Mac tools. $0 forever.</p>
+        <div class="hero-cta-row">
+          <button type="button" class="btn btn-primary btn-xl" data-open-download="split">
+            Download · $0
+          </button>
+          <a class="btn btn-ghost" href="https://github.com/Microwave-Microwave/SuperiorMac" target="_blank" rel="noopener">
+            Star on GitHub ›
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>SuperiorMac · GNU GPLv3 · Rust &amp; Tauri</div>
+      <div class="footer-links">
+        <a href="https://github.com/Microwave-Microwave/SuperiorMac" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Microwave-Microwave/SuperiorMac/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/Microwave-Microwave/SuperiorMac/releases/latest/download/SHA256SUMS.txt" target="_blank" rel="noopener">SHA256SUMS</a>
+        <a href="https://github.com/Microwave-Microwave/SuperiorMac/blob/main/LICENSE" target="_blank" rel="noopener">GPLv3</a>
+      </div>
+    </div>
+    <p class="footer-note">
+      Third-party product names and reference prices belong to their owners. Don't trust random binaries — read the source.
+    </p>
+  </footer>
+
+  <!-- ─────────────────────────── Split-Screen Download Modal ─────────────────────────── -->
+  <div class="dl-modal" id="download-modal" role="dialog" aria-modal="true" aria-labelledby="dl-modal-title" hidden>
+    <div class="dl-backdrop" data-close-download></div>
+    <div class="dl-dialog">
+      <div class="dl-head">
+        <div class="dl-head-left">
+          <img src="assets/icon.png" alt="" width="24" height="24">
+          <strong id="dl-modal-title">Install SuperiorMac</strong>
+        </div>
+        <div class="dl-head-right">
+          <button type="button" class="dl-help-toggle" id="dl-help-toggle" aria-expanded="false">
+            <span class="dl-help-badge">?</span>
+            <span id="dl-help-label">Install help</span>
+          </button>
+          <button type="button" class="dl-close" data-close-download aria-label="Close">×</button>
+        </div>
+      </div>
+
+      <!-- Default Split-Screen View -->
+      <div class="dl-split" id="dl-view-split">
+        <div class="dl-pane dl-pane-left">
+          <span class="dl-eyebrow">Inspect it yourself</span>
+          <h3>Check the source on GitHub.</h3>
+          <p>
+            Don't trust random binaries — including ours. Read every Rust crate, inspect <code>install.sh</code>, grab the manual <code>.dmg</code>, or build from source.
+          </p>
+          <div class="dl-pane-actions">
+            <a class="btn btn-dark btn-lg" href="https://github.com/Microwave-Microwave/SuperiorMac" target="_blank" rel="noopener">
+              Go to GitHub ↗
+            </a>
+            <div class="dl-sublinks">
+              <a href="https://github.com/Microwave-Microwave/SuperiorMac/blob/main/install.sh" target="_blank" rel="noopener">Read install.sh ›</a>
+              <a href="https://github.com/Microwave-Microwave/SuperiorMac/releases/latest" target="_blank" rel="noopener">Manual .dmg (Releases) ›</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="dl-pane dl-pane-right">
+          <span class="dl-eyebrow dl-eyebrow-accent">Fastest · Recommended</span>
+          <h3>Run one command. Done.</h3>
+          <p>
+            Downloads the latest release, verifies <code>SHA256SUMS.txt</code>, clears macOS quarantine, installs to Applications, and launches SuperiorMac.
+          </p>
+          <div class="dl-term">
+            <code id="install-sh-cmd">curl -fsSL https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/install.sh | bash</code>
+          </div>
+          <div class="dl-pane-actions">
+            <button type="button" class="btn btn-primary btn-lg" id="copy-install-sh" style="width:100%">
+              Copy Terminal command
+            </button>
+            <div class="dl-sublinks">
+              <span>Apple Silicon · Zero Gatekeeper popups</span>
+              <button type="button" class="dl-inline-help" id="dl-open-help-inline">How do I run this? ›</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Install Help Guide View -->
+      <div class="dl-help" id="dl-view-help" hidden>
+        <div class="dl-help-intro">
+          <h3>Every way to install SuperiorMac</h3>
+          <p>
+            Because SuperiorMac is free and open source, we don't pay Apple $99/year to suppress Gatekeeper's unsigned-app warning on raw <code>.dmg</code> downloads. Pick whichever option you prefer:
+          </p>
+        </div>
+
+        <div class="dl-help-grid">
+          <div class="dl-help-card">
+            <span class="dl-step-num">1</span>
+            <h4>Terminal one-liner (Easiest — 10s)</h4>
+            <p>Press <code>⌘ Space</code>, type <code>Terminal</code>, press Return, paste the command, and hit Return. Verifies <code>SHA256SUMS.txt</code> and clears quarantine automatically.</p>
+            <div class="dl-mini-cmd">
+              <code>curl -fsSL https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/install.sh | bash</code>
+              <button type="button" class="copy-btn" data-copy-text="curl -fsSL https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/install.sh | bash">Copy</button>
+            </div>
+            <p class="dl-help-tip">Uninstall anytime: <code>...install.sh | bash -s -- --uninstall</code> (or <code>--purge</code> to also delete settings).</p>
+          </div>
+
+          <div class="dl-help-card">
+            <span class="dl-step-num">2</span>
+            <h4>Manual DMG download</h4>
+            <p>Grab <code>SuperiorMac-macos-arm64.dmg</code> from <a href="https://github.com/Microwave-Microwave/SuperiorMac/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>, drag to Applications, then <strong>right-click → Open</strong> — or run:</p>
+            <div class="dl-mini-cmd">
+              <code>xattr -dr com.apple.quarantine /Applications/SuperiorMac.app</code>
+              <button type="button" class="copy-btn" data-copy-text="xattr -dr com.apple.quarantine /Applications/SuperiorMac.app">Copy</button>
+            </div>
+          </div>
+
+          <div class="dl-help-card">
+            <span class="dl-step-num">3</span>
+            <h4>Build from source (Maximum trust)</h4>
+            <p>Compile your own binary directly from Rust source with zero prebuilt binaries involved:</p>
+            <div class="dl-mini-cmd">
+              <code>git clone https://github.com/Microwave-Microwave/SuperiorMac &amp;&amp; cd SuperiorMac &amp;&amp; cargo test --workspace &amp;&amp; cd apps/desktop &amp;&amp; npm install &amp;&amp; npx tauri build --bundles app</code>
+              <button type="button" class="copy-btn" data-copy-text="git clone https://github.com/Microwave-Microwave/SuperiorMac && cd SuperiorMac && cargo test --workspace && cd apps/desktop && npm install && npx tauri build --bundles app">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

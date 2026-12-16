@@ -301,7 +301,7 @@ code {
   flex-shrink: 0;
 }
 
-/* Bespoke macOS Squircle App Icon */
+/* Bespoke macOS Sequoia 3D Squircle App Icon */
 .mac-app-icon {
   position: relative;
   display: inline-flex;
@@ -310,6 +310,21 @@ code {
   color: #ffffff;
   flex-shrink: 0;
   overflow: hidden;
+}
+
+.mac-app-icon-3d {
+  overflow: visible;
+  background: transparent;
+}
+
+.mac-app-icon-3d img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.22));
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .mac-app-icon-sheen {
