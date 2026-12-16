@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Command, Moon, Search, Sun } from "lucide-react";
+import { ArrowDownToLine, Command, Moon, Search, Sun } from "lucide-react";
 import { api, isTauriRuntime } from "./api";
 import { CleanModeOverlay, CommandBarModal } from "./components/MacControls";
 import { MacToolIcon } from "./components/ToolIcons";
+import { UpdateModal } from "./components/UpdateModal";
 import { CaptureFilesPage } from "./pages/CaptureFilesPage";
 import { ConfigMcpPage } from "./pages/ConfigMcpPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -16,6 +17,7 @@ import type {
   NotchHubSnapshot,
   SuperiorMacConfig,
   SystemSnapshot,
+  UpdateInfo,
 } from "./types";
 
 type PageId = "overview" | "productivity" | "windows" | "capture" | "system" | "config";
@@ -66,6 +68,10 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cleanMode, setCleanMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [appVersion, setAppVersion] = useState("0.1.0");
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
   const [highlightedModule, setHighlightedModule] = useState<{ id: string; nonce: number } | null>(
     null
   );
@@ -172,12 +178,42 @@ export default function App() {
     applyThemeToDom(theme);
   }, [theme]);
 
+  const checkForUpdates = useCallback(
+    async (silent: boolean) => {
+      setCheckingUpdates(true);
+      try {
+        const info = await api.checkForUpdates();
+        setUpdateInfo(info);
+        if (!silent) {
+          showToast(
+            info.update_available
+              ? `Update v${info.latest_version} is available`
+              : `SuperiorMac v${info.current_version} is up to date`
+          );
+        }
+      } catch (e) {
+        if (!silent) showToast(`Update check failed: ${String(e)}`);
+      } finally {
+        setCheckingUpdates(false);
+      }
+    },
+    [showToast]
+  );
+
   useEffect(() => {
+    api.getAppVersion().then(setAppVersion).catch(() => {});
     loadConfigAndModules();
     refreshTelemetry();
     const id = setInterval(refreshTelemetry, 5000);
-    return () => clearInterval(id);
-  }, [loadConfigAndModules, refreshTelemetry]);
+    // Silent non-blocking GitHub Releases check shortly after startup
+    const updTimer = window.setTimeout(() => {
+      checkForUpdates(true);
+    }, 2500);
+    return () => {
+      clearInterval(id);
+      window.clearTimeout(updTimer);
+    };
+  }, [loadConfigAndModules, refreshTelemetry, checkForUpdates]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -281,12 +317,20 @@ export default function App() {
       <aside className="mac-sidebar">
         <div className="mac-sidebar-drag" data-tauri-drag-region />
 
-        <div className="mac-brand">
+        <div
+          className="mac-brand"
+          style={{ cursor: "pointer" }}
+          title="Check for SuperiorMac updates"
+          onClick={() => {
+            setUpdateModalOpen(true);
+            checkForUpdates(true);
+          }}
+        >
           <div className="mac-brand-mark">⌘</div>
           <div>
             <div className="mac-brand-title">SuperiorMac</div>
             <div className="mac-brand-sub">
-              v0.1.0 · {isTauriRuntime() ? "Native Rust" : "Open Source"}
+              v{appVersion} · GPLv3
             </div>
           </div>
         </div>
@@ -361,6 +405,15 @@ export default function App() {
           </div>
 
           <div className="mac-toolbar-actions">
+            {updateInfo?.update_available && (
+              <button
+                type="button"
+                className="mac-btn primary"
+                onClick={() => setUpdateModalOpen(true)}
+              >
+                <ArrowDownToLine size={12} /> Update v{updateInfo.latest_version}
+              </button>
+            )}
             <button type="button" className="mac-btn" onClick={() => setCmdOpen(true)}>
               <Command size={12} /> Command Bar <kbd className="mac-kbd">⌘K</kbd>
             </button>
@@ -425,7 +478,15 @@ export default function App() {
             />
           )}
           {page === "config" && (
-            <ConfigMcpPage onToast={showToast} onConfigSaved={loadConfigAndModules} />
+            <ConfigMcpPage
+              appVersion={appVersion}
+              updateInfo={updateInfo}
+              checkingUpdates={checkingUpdates}
+              onCheckUpdates={() => checkForUpdates(false)}
+              onOpenUpdateModal={() => setUpdateModalOpen(true)}
+              onToast={showToast}
+              onConfigSaved={loadConfigAndModules}
+            />
           )}
         </div>
       </main>
@@ -435,6 +496,14 @@ export default function App() {
         onClose={() => setCmdOpen(false)}
         onToast={showToast}
         onRefresh={refreshTelemetry}
+      />
+      <UpdateModal
+        open={updateModalOpen}
+        info={updateInfo}
+        checking={checkingUpdates}
+        onClose={() => setUpdateModalOpen(false)}
+        onRecheck={() => checkForUpdates(false)}
+        onToast={showToast}
       />
       <CleanModeOverlay open={cleanMode} onClose={() => setCleanMode(false)} />
 

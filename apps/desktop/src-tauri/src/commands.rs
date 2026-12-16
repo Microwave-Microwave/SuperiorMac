@@ -822,3 +822,37 @@ pub fn get_mcp_snippet() -> String {
     serde_json::to_string_pretty(&sm_mcp::client_config_snippet("superiormac"))
         .unwrap_or_default()
 }
+
+// --- GitHub Releases Auto-Updater ---
+
+#[tauri::command]
+pub fn get_app_version() -> String {
+    crate::updater::CURRENT_VERSION.to_string()
+}
+
+#[tauri::command]
+pub async fn check_for_updates() -> Result<crate::updater::UpdateInfo, String> {
+    run_blocking(|| crate::updater::check_for_updates().map_err(err_str)).await?
+}
+
+#[tauri::command]
+pub async fn download_and_install_update(
+    app: AppHandle,
+    info: crate::updater::UpdateInfo,
+) -> Result<(), String> {
+    run_blocking(move || crate::updater::download_and_install_update(&app, &info).map_err(err_str))
+        .await?
+}
+
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err("Only http/https URLs are supported".to_string());
+    }
+    run_blocking(move || {
+        sm_macos::run_cmd("/usr/bin/open", &[&url])
+            .map(|_| ())
+            .map_err(err_str)
+    })
+    .await?
+}

@@ -4030,6 +4030,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-global-shortcut",
+ "uuid",
  "window-vibrancy 0.6.0",
 ]
 

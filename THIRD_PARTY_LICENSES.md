@@ -1,6 +1,8 @@
 # Third-Party Licenses & Attribution
 
-SuperiorMac is dual-licensed under **MIT OR Apache-2.0**.
+SuperiorMac is licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**. See [LICENSE](LICENSE) for full terms.
+
+The MIT-licensed assets below are fully compatible with GPL-3.0-or-later and retain their original copyright and permission notices.
 
 ## Bundled Mechanical Keyboard Sound Packs
 

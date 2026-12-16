@@ -2,42 +2,45 @@
 
 **The open-source, Rust-powered all-in-one macOS utility suite.**
 
-SuperiorMac combines 24 essential macOS power-user tools into a single modular, privacy-first application built with **Rust** and **Tauri v2**, featuring native macOS vibrancy, a first-class CLI, a built-in MCP server for AI coding agents, and TOML config-as-code.
+SuperiorMac combines **30 native macOS power-user tools** into a single modular, privacy-first application built with **Rust** and **Tauri v2**, featuring a physical-camera-safe floating MacBook Notch Hub, native macOS vibrancy, studio mechanical keyboard sound packs + custom audio upload, one-click GitHub Releases auto-updates, a first-class CLI, a 11-tool MCP server for AI coding agents, and TOML config-as-code.
+
+## License (Strong Copyleft — GNU GPLv3)
+
+SuperiorMac is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE).
+
+Anyone who modifies, redistributes, or builds derivative works upon SuperiorMac **must also release their source code under GPLv3**.
 
 ## Why SuperiorMac?
-- **100% Open Source & Clean-Room (`MIT OR Apache-2.0`)** — zero DRM, zero telemetry, zero license servers, fully auditable.
-- **Modular & Lightweight** — disabled tools register zero hooks, zero background timers, and zero memory overhead.
-- **Developer-First** — `~/.config/superiormac/config.toml` config-as-code, `superiormac` CLI with `--json` output, and `superiormac mcp` server for Claude Code, Codex, and Cursor.
-- **Authentic macOS Feel** — native vibrancy, SF Pro typography, hairline inset surfaces, native menu bar tray, and floating HUD overlays.
+- **Strong Copyleft Open Source (`GPL-3.0-or-later`)** — zero DRM, zero telemetry, zero license servers, fully auditable.
+- **One-Click Auto-Updates** — checks [GitHub Releases](https://github.com/Microwave-Microwave/SuperiorMac/releases), verifies SHA-256 checksums, atomically swaps the `.app` bundle, clears quarantine, and relaunches automatically.
+- **Modular & Lightweight** — disabled tools register zero hooks, zero background timers, and zero overhead.
+- **Developer-First** — persisted `config.toml` config-as-code, `superiormac` CLI with `--json` output, and `superiormac mcp serve` for Claude Code, Codex, and Cursor.
+- **Authentic macOS Craft** — WCAG AA/AAA verified Light & Dark modes, SF Pro typography, bespoke macOS squircle icons, native vibrancy, and real floating overlays.
 
-## Included Tools (24 Modules)
-- **Notch & Widgets:** Notch Hub (media, Pomodoro/timers, calendar, camera mirror, quick drop), Widget Dock
-- **Window Management:** Window Snapping, Scrolling Windows (horizontal strip), Window Switcher
-- **Productivity & Workflow:** Command Bar, Clipboard History (password-manager aware), Text Snippets, File Shelf
-- **Keyboard & Input:** Mechanical Keyboard Sounds (Rust DSP synthesizer), Hyper Key & App Hotkeys (`hidutil`), Shortcut Cheat Sheet
-- **Capture & Screen Tools:** Screenshots & On-Device Vision OCR, Screen Recorder, Color Picker (HEX/RGB/HSL/OKLCH + WCAG contrast), Screen Ruler & Cursor Spotlight
-- **Storage & Files:** Parallel Disk Cleanup & BLAKE3 Duplicate Finder, File Converter & Compressor (`image`, `zstd`, `zip`, `ffmpeg`)
-- **System, Audio & Display:** Battery Care & Device Batteries (+ auditable `sm-charge-helper` SMC daemon), Display Control (brightness/DDC/dimming), Per-App Audio & Focus Sounds, Menu Bar Stats/Calendar/Organizer
-- **Power, Privacy & AI:** Keep Awake (`caffeinate`/PID/timer), Break Reminder, Auto Quit, Clean Mode, Screen Share Shield, AI Usage Center (Claude Code, Codex, Gemini CLI, Cursor)
+## Included Tools (30 Modules)
+- **Notch & Widgets:** Floating MacBook Notch Hub (camera-safe 3-zone wings, universal `MediaRemote.framework` Now Playing + artwork, Pomodoro timers, inline Quick Notes, Drag-and-Drop File Shelf, Media Auto Pause), Floating Widget Dock
+- **Window Management:** Window Manager (halves/thirds/quarters/center/maximize + configurable gaps + global `⌃⌥` hotkeys + undo), Scrolling Windows (horizontal strip), Window Switcher
+- **Productivity & Workflow:** Global Command Bar (`⌥Space` / `⌘K` with live math), Clipboard History (`⌘⇧V`, password-manager aware, filters & color swatches), Global Auto-Expanding Text Snippets, Drag-and-Drop File Shelf (with 1-click Zip All), Dynamic App Shortcuts (keystroke recorder)
+- **Keyboard, Mouse & Trackpad:** 8 Studio MIT-Licensed Mechanical Keyboard Sound Packs (NovelKeys Cream, Holy Panda, Alpaca, Ink Black, Topre, Tealios, Box Navy, Model F) + Custom `.wav/.mp3/.ogg/.flac` Upload + Key-Up & Mouse Click Sounds, Hyper Key (`hidutil`), Keyboard Clean Mode, Smooth & Reverse External Mouse Scroll, Click-Through Cursor Spotlight, Three-Finger Middle Click & Trackpad Edge/Corner Gestures (`MultitouchSupport.framework`), Shortcut Cheat Sheet
+- **Capture & Screen Tools:** Native Screenshots with Live Preview & On-Device Apple Vision OCR, Hardware Screen Recorder (live `REC` timer + MP4/GIF handoff), Color Picker (HEX/RGB/HSL/OKLCH + Eyedropper + WCAG 2.1 Auditor + Saved Palette)
+- **Storage & Files:** Parallel Disk Cleanup (with safe Move to Trash) & BLAKE3 Duplicate Finder, File Converter & Compressor (`image`, `zstd`, `zip`, VideoToolbox `ffmpeg`)
+- **System, Audio & Display:** Battery Care & Bluetooth Accessory Batteries (+ auditable IOKit `superiormac-charge-helper`), Display Control (native `DisplayServices` Hardware Brightness Slider, Dark Mode, software Extra Shade), CoreAudio Device Switcher + Per-App Volume + Stereo Focus Soundscapes (Brown, Pink, Rain, Fireplace), Live Menu Bar Stats
+- **Power, Privacy & AI:** Keep Awake (`caffeinate` timer + automatic AI agent detection), Auto Quit Idle Apps, Screen Share Shield, AI Usage Center (offline local token & cost tracking for Claude Code, OpenAI Codex, Gemini/Antigravity, Cursor), Config-as-Code & MCP Server
 
-## Documentation
-- [Build vs. Reuse/Wrap Evaluation Matrix](docs/BUILD_VS_BUY.md)
-- [Architecture Overview](docs/ARCHITECTURE.md)
-
-## Quick Start
+## Building & Publishing Releases
 
 ```bash
-# Build all Rust crates & CLI
-cargo build --workspace
+# Run all tests & clippy
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
 
-# Run the CLI
-cargo run -p sm-cli -- status
-cargo run -p sm-cli -- battery status --json
-cargo run -p sm-cli -- ai usage
-cargo run -p sm-cli -- mcp
-
-# Run the Desktop App (Tauri v2)
+# Build the macOS .app bundle
 cd apps/desktop
 npm install
-npm run tauri dev
+npx tauri build --bundles app
+
+# Package release .zip + SHA256SUMS.txt locally
+./scripts/package-release.sh
 ```
+
+Pushing a semantic version tag (`git tag v0.2.0 && git push origin v0.2.0`) triggers `.github/workflows/release.yml` to build `SuperiorMac.app` on macOS Apple Silicon, generate `SHA256SUMS.txt`, and publish the GitHub Release — automatically surfacing the **Update** button inside existing installations.

@@ -403,3 +403,26 @@ export interface ActionSpec {
   description: string;
   destructive: boolean;
 }
+
+export interface UpdateInfo {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_name: string;
+  release_notes: string;
+  published_at: string | null;
+  html_url: string;
+  download_url: string | null;
+  asset_name: string | null;
+  asset_size_bytes: number;
+  checksum_url: string | null;
+  repo: string;
+}
+
+export interface UpdateProgressEvent {
+  stage: string;
+  percent: number;
+  downloaded_bytes: number;
+  total_bytes: number;
+  message: string;
+}

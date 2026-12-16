@@ -30,6 +30,7 @@ import type {
   SystemSnapshot,
   TextSnippet,
   TimerState,
+  UpdateInfo,
   VolumeState,
   WindowInfo,
 } from "./types";
@@ -603,6 +604,28 @@ export const api = {
       undefined,
       () => JSON.stringify({ mcpServers: { superiormac: { command: "superiormac", args: ["mcp", "serve"] } } }, null, 2)
     ),
+  getAppVersion: () => call<string>("get_app_version", undefined, () => "0.1.0"),
+  checkForUpdates: () =>
+    call<UpdateInfo>("check_for_updates", undefined, () => ({
+      current_version: "0.1.0",
+      latest_version: "0.1.0",
+      update_available: false,
+      release_name: "SuperiorMac v0.1.0",
+      release_notes: "You are running the latest version of SuperiorMac.",
+      published_at: null,
+      html_url: "https://github.com/Microwave-Microwave/SuperiorMac/releases",
+      download_url: null,
+      asset_name: null,
+      asset_size_bytes: 0,
+      checksum_url: null,
+      repo: "Microwave-Microwave/SuperiorMac",
+    })),
+  downloadAndInstallUpdate: (info: UpdateInfo) =>
+    call<void>("download_and_install_update", { info }, () => undefined),
+  openExternalUrl: (url: string) =>
+    call<void>("open_external_url", { url }, () => {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }),
 };
 
 export function formatBytes(bytes: number): string {

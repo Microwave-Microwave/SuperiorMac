@@ -1,11 +1,22 @@
 import React, { useEffect, useState } from "react";
-import { Check, Copy, FileCode2, Save, Terminal } from "lucide-react";
+import { ArrowDownToLine, Check, Copy, ExternalLink, FileCode2, RefreshCw, Save, ShieldCheck, Terminal } from "lucide-react";
 import { api } from "../api";
+import type { UpdateInfo } from "../types";
 
 export function ConfigMcpPage({
+  appVersion,
+  updateInfo,
+  checkingUpdates,
+  onCheckUpdates,
+  onOpenUpdateModal,
   onToast,
   onConfigSaved,
 }: {
+  appVersion: string;
+  updateInfo: UpdateInfo | null;
+  checkingUpdates: boolean;
+  onCheckUpdates: () => void;
+  onOpenUpdateModal: () => void;
   onToast: (msg: string) => void;
   onConfigSaved: () => void;
 }) {
@@ -22,6 +33,49 @@ export function ConfigMcpPage({
 
   return (
     <div className="mac-page-max">
+      <div className="mac-section-header">Software Updates & Open-Source License</div>
+      <div className="mac-card">
+        <div className="mac-row">
+          <div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span className="mac-row-label">SuperiorMac v{appVersion}</span>
+              <span className="mac-badge green">
+                <ShieldCheck size={11} /> GNU GPLv3
+              </span>
+              {updateInfo?.update_available ? (
+                <span className="mac-badge blue">v{updateInfo.latest_version} Available</span>
+              ) : (
+                <span className="mac-badge">Up to Date</span>
+              )}
+            </div>
+            <div className="mac-row-sub">
+              One-click updates from GitHub Releases (<span className="mono">Microwave-Microwave/SuperiorMac</span>) with SHA-256 verification and automatic relaunch.
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="mac-btn subtle"
+              onClick={() =>
+                api.openExternalUrl(
+                  updateInfo?.html_url ?? "https://github.com/Microwave-Microwave/SuperiorMac/releases"
+                )
+              }
+            >
+              <ExternalLink size={12} /> GitHub
+            </button>
+            <button type="button" className="mac-btn" disabled={checkingUpdates} onClick={onCheckUpdates}>
+              <RefreshCw size={12} /> {checkingUpdates ? "Checking..." : "Check Updates"}
+            </button>
+            {updateInfo?.update_available && (
+              <button type="button" className="mac-btn primary" onClick={onOpenUpdateModal}>
+                <ArrowDownToLine size={12} /> Update v{updateInfo.latest_version}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div className="mac-section-header" style={{ margin: 0 }}>
           Config-as-Code ({configPath || "~/.config/superiormac/config.toml"})

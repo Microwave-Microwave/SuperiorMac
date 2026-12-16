@@ -1,5 +1,6 @@
 mod commands;
 mod overlays;
+mod updater;
 
 use commands::AppState;
 use sm_config::{ModuleId, SuperiorMacConfig};
@@ -496,6 +497,10 @@ pub fn run() {
             commands::toggle_screen_shield,
             commands::get_ai_usage,
             commands::get_mcp_snippet,
+            commands::get_app_version,
+            commands::check_for_updates,
+            commands::download_and_install_update,
+            commands::open_external_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SuperiorMac desktop application");
