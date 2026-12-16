@@ -1,0 +1,18 @@
+[package]
+name = "sm-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "superiormac"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+sm-config.workspace = true
+sm-macos.workspace = true
+sm-mcp.workspace = true
+sm-modules.workspace = true

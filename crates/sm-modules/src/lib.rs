@@ -1,0 +1,833 @@
+pub mod ai_usage;
+pub mod disk_cleanup;
+pub mod file_converter;
+pub mod keyboard_sounds;
+pub mod productivity;
+pub mod screen_tools;
+pub mod snippets;
+pub mod windows_input;
+
+use anyhow::{anyhow, Result};
+use serde::{Deserialize, Serialize};
+use sm_config::{ModuleId, SuperiorMacConfig};
+use sm_macos::audio::{AudioDevice, NowPlayingInfo, VolumeState};
+use sm_macos::battery::{AccessoryBattery, BatteryStatus};
+use sm_macos::displays::DisplayInfo;
+use sm_macos::system::SystemSnapshot;
+use sm_macos::windows::{ScreenRect, WindowInfo};
+use sm_storage::{ClipboardEntry, ColorEntry, QuickNote, ShelfItem, Storage, TextSnippet};
+use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::sync::{Arc, Mutex, RwLock};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModuleStatus {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub enabled: bool,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionSpec {
+    pub id: String,
+    pub module: String,
+    pub title: String,
+    pub description: String,
+    pub destructive: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KeepAwakeState {
+    pub active: bool,
+    pub reason: Option<String>,
+    pub minutes: Option<u64>,
+    pub pid: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecordingState {
+    pub active: bool,
+    pub output_path: Option<String>,
+    pub started_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShieldState {
+    pub active: bool,
+    pub desktop_icons_hidden: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotchHubSnapshot {
+    pub now_playing: Option<NowPlayingInfo>,
+    pub timer: productivity::TimerState,
+    pub battery: BatteryStatus,
+    pub notes: Vec<QuickNote>,
+    pub shelf_count: usize,
+    pub keep_awake_active: bool,
+    pub shield_active: bool,
+}
+
+pub struct SuperiorMacEngine {
+    pub config: Arc<RwLock<SuperiorMacConfig>>,
+    pub storage: Arc<Storage>,
+    timer: Mutex<productivity::TimerState>,
+    keep_awake_child: Mutex<Option<(Child, KeepAwakeState)>>,
+    recording_child: Mutex<Option<(Child, RecordingState)>>,
+    scrolling_strip: Mutex<windows_input::ScrollingStripState>,
+    window_undo_stack: Mutex<Vec<(String, ScreenRect)>>,
+    hyper_key_active: Mutex<bool>,
+    clean_mode_active: Mutex<bool>,
+    display_dimming_pct: Mutex<u8>,
+}
+
+impl SuperiorMacEngine {
+    pub fn init() -> Result<Self> {
+        let config = SuperiorMacConfig::load().unwrap_or_default();
+        let storage = Storage::open_default()?;
+        snippets::seed_default_snippets(&storage);
+        Ok(Self::from_parts(config, storage))
+    }
+
+    pub fn init_ephemeral() -> Result<Self> {
+        let config = SuperiorMacConfig::default();
+        let storage = Storage::open_in_memory()?;
+        snippets::seed_default_snippets(&storage);
+        Ok(Self::from_parts(config, storage))
+    }
+
+    fn from_parts(config: SuperiorMacConfig, storage: Storage) -> Self {
+        let default_w = config.window_manager.scrolling_default_width_pct;
+        Self {
+            config: Arc::new(RwLock::new(config)),
+            storage: Arc::new(storage),
+            timer: Mutex::new(productivity::TimerState::default()),
+            keep_awake_child: Mutex::new(None),
+            recording_child: Mutex::new(None),
+            scrolling_strip: Mutex::new(windows_input::ScrollingStripState {
+                width_percent: default_w,
+                ..Default::default()
+            }),
+            window_undo_stack: Mutex::new(Vec::new()),
+            hyper_key_active: Mutex::new(false),
+            clean_mode_active: Mutex::new(false),
+            display_dimming_pct: Mutex::new(0),
+        }
+    }
+
+    // --- Module Registry & Config ---
+
+    pub fn list_modules(&self) -> Vec<ModuleStatus> {
+        let cfg = self.config.read().unwrap();
+        ModuleId::ALL
+            .iter()
+            .map(|&m| ModuleStatus {
+                id: m.id().to_string(),
+                name: m.display_name().to_string(),
+                category: m.category().to_string(),
+                enabled: cfg.is_enabled(m),
+                summary: module_description(m).to_string(),
+            })
+            .collect()
+    }
+
+    pub fn set_module_enabled(&self, id: &str, enabled: bool) -> Result<ModuleStatus> {
+        let m = ModuleId::from_str_id(id)
+            .ok_or_else(|| anyhow!("Unknown module id: {}", id))?;
+        {
+            let mut cfg = self.config.write().unwrap();
+            cfg.set_enabled(m, enabled);
+            let _ = cfg.save();
+        }
+        Ok(ModuleStatus {
+            id: m.id().to_string(),
+            name: m.display_name().to_string(),
+            category: m.category().to_string(),
+            enabled,
+            summary: module_description(m).to_string(),
+        })
+    }
+
+    pub fn get_config(&self) -> SuperiorMacConfig {
+        self.config.read().unwrap().clone()
+    }
+
+    pub fn get_config_toml(&self) -> Result<String> {
+        self.config.read().unwrap().to_toml_string()
+    }
+
+    pub fn update_config_toml(&self, raw: &str) -> Result<SuperiorMacConfig> {
+        let parsed = SuperiorMacConfig::from_toml_str(raw)?;
+        parsed.save()?;
+        *self.config.write().unwrap() = parsed.clone();
+        Ok(parsed)
+    }
+
+    pub fn update_config(&self, cfg: SuperiorMacConfig) -> Result<SuperiorMacConfig> {
+        cfg.save()?;
+        *self.config.write().unwrap() = cfg.clone();
+        Ok(cfg)
+    }
+
+    // --- Unified Action Registry (Command Bar, CLI, MCP) ---
+
+    pub fn list_actions(&self, filter: Option<&str>) -> Vec<ActionSpec> {
+        let all = vec![
+            ActionSpec { id: "timer.pomodoro".into(), module: "notch_hub".into(), title: "Start 25m Pomodoro".into(), description: "Starts a 25-minute focus timer in Notch Hub.".into(), destructive: false },
+            ActionSpec { id: "timer.short_break".into(), module: "power_focus".into(), title: "Start 5m Break Timer".into(), description: "Starts a 5-minute eye/stretch break timer.".into(), destructive: false },
+            ActionSpec { id: "timer.stop".into(), module: "notch_hub".into(), title: "Stop Active Timer".into(), description: "Stops the current Pomodoro or break timer.".into(), destructive: false },
+            ActionSpec { id: "window.left".into(), module: "window_snapping".into(), title: "Snap Window Left Half".into(), description: "Moves and resizes front window to left half.".into(), destructive: false },
+            ActionSpec { id: "window.right".into(), module: "window_snapping".into(), title: "Snap Window Right Half".into(), description: "Moves and resizes front window to right half.".into(), destructive: false },
+            ActionSpec { id: "window.maximize".into(), module: "window_snapping".into(), title: "Maximize Window".into(), description: "Fills the active screen with configured gap.".into(), destructive: false },
+            ActionSpec { id: "window.center".into(), module: "window_snapping".into(), title: "Center Window".into(), description: "Centers front window at 72% x 78%.".into(), destructive: false },
+            ActionSpec { id: "power.keep_awake_on".into(), module: "power_focus".into(), title: "Keep Mac Awake (60m)".into(), description: "Prevents display and system sleep for 60 minutes.".into(), destructive: false },
+            ActionSpec { id: "power.keep_awake_off".into(), module: "power_focus".into(), title: "Allow Mac to Sleep".into(), description: "Releases any active SuperiorMac sleep assertion.".into(), destructive: false },
+            ActionSpec { id: "shield.toggle".into(), module: "screen_shield".into(), title: "Toggle Screen Share Shield".into(), description: "Hides or restores Desktop icons for clean screen sharing.".into(), destructive: false },
+            ActionSpec { id: "display.dark_mode".into(), module: "display_control".into(), title: "Toggle macOS Dark Mode".into(), description: "Switches macOS between Light and Dark appearance.".into(), destructive: false },
+            ActionSpec { id: "audio.mute_toggle".into(), module: "audio_control".into(), title: "Toggle System Mute".into(), description: "Mutes or unmutes macOS audio output.".into(), destructive: false },
+            ActionSpec { id: "audio.mic_mute".into(), module: "audio_control".into(), title: "Mute Microphone".into(), description: "Sets macOS microphone input volume to 0%.".into(), destructive: false },
+            ActionSpec { id: "media.play_pause".into(), module: "notch_hub".into(), title: "Play / Pause Media".into(), description: "Toggles playback in Apple Music or Spotify.".into(), destructive: false },
+            ActionSpec { id: "media.next".into(), module: "notch_hub".into(), title: "Next Track".into(), description: "Skips to the next track in Music or Spotify.".into(), destructive: false },
+            ActionSpec { id: "clipboard.clear".into(), module: "clipboard_history".into(), title: "Clear Unpinned Clipboard".into(), description: "Deletes all unpinned clipboard history items.".into(), destructive: true },
+            ActionSpec { id: "capture.region".into(), module: "screenshots_ocr".into(), title: "Capture Screen Region".into(), description: "Interactive macOS screenshot saved to ~/Pictures/SuperiorMac.".into(), destructive: false },
+            ActionSpec { id: "sound.keystroke_preview".into(), module: "keyboard_sounds".into(), title: "Preview Keyboard Switch".into(), description: "Plays the configured mechanical switch sound.".into(), destructive: false },
+            ActionSpec { id: "notify.ping".into(), module: "notch_hub".into(), title: "Send Test Notification".into(), description: "Posts a native macOS Notification Center banner.".into(), destructive: false },
+        ];
+
+        match filter.filter(|s| !s.trim().is_empty()) {
+            Some(q) => all
+                .into_iter()
+                .filter(|a| {
+                    productivity::fuzzy_score(q, &a.id) > 0
+                        || productivity::fuzzy_score(q, &a.title) > 0
+                        || productivity::fuzzy_score(q, &a.description) > 0
+                })
+                .collect(),
+            None => all,
+        }
+    }
+
+    pub fn run_action(&self, action_id: &str) -> Result<String> {
+        match action_id {
+            "timer.pomodoro" => {
+                self.start_timer("Pomodoro", 25);
+                Ok("Started 25-minute Pomodoro timer.".into())
+            }
+            "timer.short_break" => {
+                self.start_timer("Short Break", 5);
+                Ok("Started 5-minute break timer.".into())
+            }
+            "timer.stop" => {
+                self.stop_timer();
+                Ok("Stopped active timer.".into())
+            }
+            "window.left" => {
+                self.snap_window("left_half", None)?;
+                Ok("Snapped front window to left half.".into())
+            }
+            "window.right" => {
+                self.snap_window("right_half", None)?;
+                Ok("Snapped front window to right half.".into())
+            }
+            "window.maximize" => {
+                self.snap_window("maximize", None)?;
+                Ok("Maximized front window.".into())
+            }
+            "window.center" => {
+                self.snap_window("center", None)?;
+                Ok("Centered front window.".into())
+            }
+            "power.keep_awake_on" => {
+                self.start_keep_awake(Some(60), None, Some("Quick action".into()))?;
+                Ok("Mac will stay awake for 60 minutes.".into())
+            }
+            "power.keep_awake_off" => {
+                self.stop_keep_awake();
+                Ok("Released Keep Awake assertion.".into())
+            }
+            "shield.toggle" => {
+                let s = self.toggle_screen_shield()?;
+                Ok(if s.active {
+                    "Screen Share Shield enabled (Desktop icons hidden).".into()
+                } else {
+                    "Screen Share Shield disabled (Desktop icons restored).".into()
+                })
+            }
+            "display.dark_mode" => {
+                let dark = sm_macos::displays::toggle_dark_mode()?;
+                Ok(if dark {
+                    "Switched macOS to Dark Mode.".into()
+                } else {
+                    "Switched macOS to Light Mode.".into()
+                })
+            }
+            "audio.mute_toggle" => {
+                let st = sm_macos::audio::get_volume_state()?;
+                sm_macos::audio::set_output_muted(!st.output_muted)?;
+                Ok(if !st.output_muted {
+                    "Muted system audio.".into()
+                } else {
+                    "Unmuted system audio.".into()
+                })
+            }
+            "audio.mic_mute" => {
+                sm_macos::audio::set_input_volume(0)?;
+                Ok("Microphone muted (input volume 0%).".into())
+            }
+            "media.play_pause" => {
+                sm_macos::audio::media_command("play_pause")?;
+                Ok("Toggled media playback.".into())
+            }
+            "media.next" => {
+                sm_macos::audio::media_command("next")?;
+                Ok("Skipped to next track.".into())
+            }
+            "clipboard.clear" => {
+                let n = self.storage.clear_clipboard(true)?;
+                Ok(format!("Cleared {} unpinned clipboard items.", n))
+            }
+            "capture.region" => {
+                let p = self.capture_screenshot("region")?;
+                Ok(format!("Saved screenshot to {}", p))
+            }
+            "sound.keystroke_preview" => {
+                let cfg = self.config.read().unwrap().keyboard_sounds.clone();
+                keyboard_sounds::play_keystroke_preview(&cfg.profile, cfg.volume, false);
+                Ok(format!("Played {} switch preview.", cfg.profile))
+            }
+            "notify.ping" => {
+                sm_macos::system::send_notification("SuperiorMac", "All 24 Rust modules ready.")?;
+                Ok("Sent macOS notification.".into())
+            }
+            other => Err(anyhow!("Unknown action id: {}", other)),
+        }
+    }
+
+    // --- System & Hardware ---
+
+    pub fn system_snapshot(&self) -> SystemSnapshot {
+        sm_macos::system::read_system_snapshot()
+    }
+
+    pub fn battery_status(&self) -> Result<BatteryStatus> {
+        sm_macos::battery::read_battery_status()
+    }
+
+    pub fn accessory_batteries(&self) -> Vec<AccessoryBattery> {
+        sm_macos::battery::read_bluetooth_batteries()
+    }
+
+    pub fn list_displays(&self) -> Result<Vec<DisplayInfo>> {
+        sm_macos::displays::list_displays()
+    }
+
+    pub fn get_dimming(&self) -> u8 {
+        *self.display_dimming_pct.lock().unwrap()
+    }
+
+    pub fn set_dimming(&self, pct: u8) -> u8 {
+        let clamped = pct.min(80);
+        *self.display_dimming_pct.lock().unwrap() = clamped;
+        clamped
+    }
+
+    pub fn list_audio_devices(&self) -> Result<Vec<AudioDevice>> {
+        sm_macos::audio::list_audio_devices()
+    }
+
+    pub fn volume_state(&self) -> Result<VolumeState> {
+        sm_macos::audio::get_volume_state()
+    }
+
+    // --- Notch Hub & Timers ---
+
+    pub fn start_timer(&self, label: &str, minutes: u64) -> productivity::TimerState {
+        let mut t = self.timer.lock().unwrap();
+        t.start(label, minutes);
+        t.current_snapshot()
+    }
+
+    pub fn stop_timer(&self) -> productivity::TimerState {
+        let mut t = self.timer.lock().unwrap();
+        t.stop();
+        t.current_snapshot()
+    }
+
+    pub fn timer_snapshot(&self) -> productivity::TimerState {
+        self.timer.lock().unwrap().current_snapshot()
+    }
+
+    pub fn notch_hub_snapshot(&self) -> NotchHubSnapshot {
+        NotchHubSnapshot {
+            now_playing: sm_macos::audio::get_now_playing(),
+            timer: self.timer_snapshot(),
+            battery: self.battery_status().unwrap_or(BatteryStatus {
+                present: false,
+                percent: 100,
+                is_charging: false,
+                external_connected: true,
+                fully_charged: true,
+                cycle_count: 0,
+                health_percent: 100.0,
+                temperature_c: 0.0,
+                voltage_v: 0.0,
+                amperage_ma: 0,
+                power_watts: 0.0,
+                adapter_watts: None,
+                time_remaining_min: None,
+                design_capacity_mah: 0,
+                max_capacity_mah: 0,
+                current_capacity_mah: 0,
+            }),
+            notes: self.storage.list_notes().unwrap_or_default(),
+            shelf_count: self.storage.list_shelf_items().map(|v| v.len()).unwrap_or(0),
+            keep_awake_active: self.keep_awake_state().active,
+            shield_active: sm_macos::system::are_desktop_icons_hidden(),
+        }
+    }
+
+    // --- Command Bar ---
+
+    pub fn command_bar_search(&self, query: &str) -> Vec<productivity::CommandBarResult> {
+        let mut results = Vec::new();
+        let q = query.trim();
+
+        // 1. Instant math evaluator
+        if let Some(val) = productivity::eval_simple_math(q) {
+            results.push(productivity::CommandBarResult {
+                id: format!("calc:{}", val),
+                kind: "calc".into(),
+                title: format!("= {}", val),
+                subtitle: format!("Copy result of {}", q),
+                payload: val.to_string(),
+                score: 120,
+            });
+        }
+
+        // 2. SuperiorMac actions
+        for act in self.list_actions(Some(q)) {
+            let score = productivity::fuzzy_score(q, &act.title)
+                .max(productivity::fuzzy_score(q, &act.id));
+            results.push(productivity::CommandBarResult {
+                id: act.id.clone(),
+                kind: "action".into(),
+                title: act.title,
+                subtitle: act.description,
+                payload: act.id,
+                score: score + 20,
+            });
+        }
+
+        // 3. Installed macOS Apps
+        for (name, path) in sm_macos::windows::list_installed_apps() {
+            let score = productivity::fuzzy_score(q, &name);
+            if score > 0 {
+                results.push(productivity::CommandBarResult {
+                    id: format!("app:{}", name),
+                    kind: "app".into(),
+                    title: name.clone(),
+                    subtitle: path,
+                    payload: name,
+                    score: score + 10,
+                });
+            }
+        }
+
+        // 4. Snippets
+        if let Ok(snips) = self.storage.list_snippets() {
+            for s in snips {
+                let score = productivity::fuzzy_score(q, &s.keyword)
+                    .max(productivity::fuzzy_score(q, &s.title));
+                if score > 0 {
+                    results.push(productivity::CommandBarResult {
+                        id: format!("snippet:{}", s.id),
+                        kind: "snippet".into(),
+                        title: format!("{} ({})", s.title, s.keyword),
+                        subtitle: s.body.chars().take(60).collect(),
+                        payload: s.body,
+                        score,
+                    });
+                }
+            }
+        }
+
+        // 5. Clipboard entries
+        if !q.is_empty() {
+            if let Ok(clips) = self.storage.list_clipboard(Some(q), 6) {
+                for c in clips {
+                    results.push(productivity::CommandBarResult {
+                        id: format!("clip:{}", c.id),
+                        kind: "clipboard".into(),
+                        title: c.content.chars().take(72).collect(),
+                        subtitle: format!("Clipboard ({})", c.content_type),
+                        payload: c.content,
+                        score: 45,
+                    });
+                }
+            }
+        }
+
+        results.sort_by(|a, b| b.score.cmp(&a.score));
+        results.truncate(18);
+        results
+    }
+
+    // --- Clipboard History (with Password Manager Exclusion) ---
+
+    pub fn poll_clipboard_once(&self) -> Result<Option<ClipboardEntry>> {
+        let cfg = self.config.read().unwrap().clone();
+        if !cfg.is_enabled(ModuleId::ClipboardHistory) {
+            return Ok(None);
+        }
+        if cfg.clipboard.skip_concealed && sm_macos::clipboard::is_clipboard_concealed() {
+            return Ok(None);
+        }
+        let front_bid = sm_macos::windows::frontmost_app_bundle_id();
+        if let Some(ref bid) = front_bid {
+            if cfg.clipboard.excluded_apps.iter().any(|ex| ex == bid) {
+                return Ok(None);
+            }
+        }
+        let text = match sm_macos::clipboard::get_clipboard_text() {
+            Ok(t) if !t.trim().is_empty() => t,
+            _ => return Ok(None),
+        };
+        let kind = sm_macos::clipboard::classify_clipboard_text(&text);
+        let entry = self.storage.add_clipboard(
+            &text,
+            kind,
+            front_bid.as_deref(),
+            cfg.clipboard.max_items,
+        )?;
+        Ok(Some(entry))
+    }
+
+    // --- Windows & Input ---
+
+    pub fn list_windows(&self) -> Vec<WindowInfo> {
+        sm_macos::windows::list_running_windows()
+    }
+
+    pub fn snap_window(&self, layout_name: &str, app_name: Option<&str>) -> Result<ScreenRect> {
+        let layout = windows_input::parse_snap_layout(layout_name)
+            .ok_or_else(|| anyhow!("Unknown snap layout: {}", layout_name))?;
+        let gap = self.config.read().unwrap().window_manager.gap_px as i32;
+        let screen = sm_macos::windows::get_main_screen_bounds();
+        let rect = sm_macos::windows::compute_snap_rect(&screen, layout, gap);
+
+        // Save current frontmost geometry to undo stack
+        if let Some(front) = self.list_windows().into_iter().find(|w| w.is_frontmost) {
+            if front.width > 0 && front.height > 0 {
+                self.window_undo_stack.lock().unwrap().push((
+                    front.app_name,
+                    ScreenRect {
+                        x: front.x,
+                        y: front.y,
+                        width: front.width,
+                        height: front.height,
+                    },
+                ));
+            }
+        }
+
+        sm_macos::windows::set_window_rect(app_name, &rect)?;
+        Ok(rect)
+    }
+
+    pub fn undo_window_snap(&self) -> Result<bool> {
+        if let Some((app, rect)) = self.window_undo_stack.lock().unwrap().pop() {
+            sm_macos::windows::set_window_rect(Some(&app), &rect)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    pub fn scrolling_windows_command(&self, cmd: &str, arg: Option<&str>) -> Result<windows_input::ScrollingStripState> {
+        let gap = self.config.read().unwrap().window_manager.gap_px as i32;
+        let screen = sm_macos::windows::get_main_screen_bounds();
+        let windows = self.list_windows();
+
+        let mut strip = self.scrolling_strip.lock().unwrap();
+        strip.columns = windows.iter().map(|w| w.app_name.clone()).collect();
+
+        match cmd {
+            "focus_left" | "left" => {
+                if !strip.columns.is_empty() {
+                    strip.active_index = strip.active_index.saturating_sub(1);
+                    let app = strip.columns[strip.active_index].clone();
+                    let _ = sm_macos::windows::activate_app(&app);
+                }
+            }
+            "focus_right" | "right" => {
+                if !strip.columns.is_empty() {
+                    strip.active_index = (strip.active_index + 1).min(strip.columns.len() - 1);
+                    let app = strip.columns[strip.active_index].clone();
+                    let _ = sm_macos::windows::activate_app(&app);
+                }
+            }
+            "width" => {
+                let pct: u8 = arg.and_then(|s| s.parse().ok()).unwrap_or(50);
+                strip.width_percent = pct.clamp(25, 100);
+                let rect = windows_input::compute_scrolling_column_rect(&screen, strip.width_percent, gap);
+                let _ = sm_macos::windows::set_window_rect(None, &rect);
+            }
+            "cycle_width" => {
+                strip.width_percent = match strip.width_percent {
+                    0..=39 => 50,
+                    40..=59 => 66,
+                    60..=85 => 100,
+                    _ => 33,
+                };
+                let rect = windows_input::compute_scrolling_column_rect(&screen, strip.width_percent, gap);
+                let _ = sm_macos::windows::set_window_rect(None, &rect);
+            }
+            _ => {}
+        }
+
+        Ok(strip.clone())
+    }
+
+    pub fn set_hyper_key(&self, enabled: bool) -> Result<bool> {
+        sm_macos::system::set_hyper_key_enabled(enabled)?;
+        *self.hyper_key_active.lock().unwrap() = enabled;
+        Ok(enabled)
+    }
+
+    pub fn is_hyper_key_active(&self) -> bool {
+        *self.hyper_key_active.lock().unwrap()
+    }
+
+    // --- Capture & OCR ---
+
+    pub fn capture_screenshot(&self, mode: &str) -> Result<String> {
+        let dir = dirs::picture_dir()
+            .unwrap_or_else(|| PathBuf::from("/tmp"))
+            .join("SuperiorMac");
+        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+        let path = dir.join(format!("SuperiorMac_{}.png", ts));
+        let sm = match mode {
+            "full" | "fullscreen" => sm_macos::capture::ScreenshotMode::FullScreen,
+            "window" => sm_macos::capture::ScreenshotMode::Window,
+            _ => sm_macos::capture::ScreenshotMode::Region,
+        };
+        let saved = sm_macos::capture::capture_screenshot(sm, &path)?;
+        Ok(saved.to_string_lossy().to_string())
+    }
+
+    pub fn ocr_file(&self, path: &Path, languages: &[String]) -> Result<String> {
+        sm_macos::capture::recognize_text_vision(path, languages)
+    }
+
+    pub fn start_recording(&self, include_audio: bool) -> Result<RecordingState> {
+        let mut guard = self.recording_child.lock().unwrap();
+        if let Some((_, ref st)) = *guard {
+            return Ok(st.clone());
+        }
+        let dir = dirs::video_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(|| PathBuf::from("/tmp"))
+            .join("SuperiorMac Recordings");
+        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+        let path = dir.join(format!("Recording_{}.mov", ts));
+        let child = sm_macos::capture::start_screen_recording(&path, include_audio)?;
+        let st = RecordingState {
+            active: true,
+            output_path: Some(path.to_string_lossy().to_string()),
+            started_at: Some(chrono::Utc::now().to_rfc3339()),
+        };
+        *guard = Some((child, st.clone()));
+        Ok(st)
+    }
+
+    pub fn stop_recording(&self) -> RecordingState {
+        let mut guard = self.recording_child.lock().unwrap();
+        if let Some((mut child, mut st)) = guard.take() {
+            // Send SIGINT so screencapture finalizes the .mov moov atom cleanly
+            let pid = child.id();
+            let _ = sm_macos::run_cmd("/bin/kill", &["-INT", &pid.to_string()]);
+            let _ = child.wait();
+            st.active = false;
+            return st;
+        }
+        RecordingState {
+            active: false,
+            output_path: None,
+            started_at: None,
+        }
+    }
+
+    pub fn recording_state(&self) -> RecordingState {
+        let guard = self.recording_child.lock().unwrap();
+        guard
+            .as_ref()
+            .map(|(_, st)| st.clone())
+            .unwrap_or(RecordingState {
+                active: false,
+                output_path: None,
+                started_at: None,
+            })
+    }
+
+    // --- Power, Keep Awake, Clean Mode & Screen Share Shield ---
+
+    pub fn start_keep_awake(
+        &self,
+        minutes: Option<u64>,
+        watch_pid: Option<u32>,
+        reason: Option<String>,
+    ) -> Result<KeepAwakeState> {
+        self.stop_keep_awake();
+        let child = sm_macos::system::spawn_caffeinate(minutes, watch_pid)?;
+        let st = KeepAwakeState {
+            active: true,
+            reason,
+            minutes,
+            pid: Some(child.id()),
+        };
+        *self.keep_awake_child.lock().unwrap() = Some((child, st.clone()));
+        Ok(st)
+    }
+
+    pub fn stop_keep_awake(&self) -> KeepAwakeState {
+        let mut guard = self.keep_awake_child.lock().unwrap();
+        if let Some((mut child, _)) = guard.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        KeepAwakeState {
+            active: false,
+            reason: None,
+            minutes: None,
+            pid: None,
+        }
+    }
+
+    pub fn keep_awake_state(&self) -> KeepAwakeState {
+        let mut guard = self.keep_awake_child.lock().unwrap();
+        if let Some((ref mut child, ref st)) = *guard {
+            if let Ok(Some(_)) = child.try_wait() {
+                *guard = None;
+                return KeepAwakeState {
+                    active: false,
+                    reason: None,
+                    minutes: None,
+                    pid: None,
+                };
+            }
+            return st.clone();
+        }
+        KeepAwakeState {
+            active: false,
+            reason: None,
+            minutes: None,
+            pid: None,
+        }
+    }
+
+    pub fn toggle_screen_shield(&self) -> Result<ShieldState> {
+        let currently_hidden = sm_macos::system::are_desktop_icons_hidden();
+        let next = !currently_hidden;
+        sm_macos::system::set_desktop_icons_hidden(next)?;
+        Ok(ShieldState {
+            active: next,
+            desktop_icons_hidden: next,
+        })
+    }
+
+    pub fn set_clean_mode(&self, active: bool) -> bool {
+        *self.clean_mode_active.lock().unwrap() = active;
+        active
+    }
+
+    pub fn is_clean_mode_active(&self) -> bool {
+        *self.clean_mode_active.lock().unwrap()
+    }
+
+    // --- File Shelf & Colors ---
+
+    pub fn add_file_to_shelf(&self, path: &Path) -> Result<ShelfItem> {
+        let meta = std::fs::metadata(path)?;
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("file")
+            .to_string();
+        self.storage
+            .add_shelf_item(&path.to_string_lossy(), &name, meta.len(), false)
+    }
+
+    pub fn pick_and_save_color(&self, hex: &str, label: Option<&str>) -> Result<ColorEntry> {
+        let parsed = screen_tools::parse_hex_color(hex)?;
+        self.storage
+            .add_color(&parsed.hex, &parsed.rgb, &parsed.hsl, &parsed.oklch, label)
+    }
+
+    pub fn list_snippets(&self) -> Result<Vec<TextSnippet>> {
+        self.storage.list_snippets()
+    }
+
+    pub fn ai_usage_report(&self) -> ai_usage::AiUsageReport {
+        let cfg = self.config.read().unwrap();
+        ai_usage::build_local_ai_usage_report(
+            cfg.ai_usage.poll_anthropic_limits || cfg.ai_usage.poll_openai_limits,
+        )
+    }
+}
+
+impl Drop for SuperiorMacEngine {
+    fn drop(&mut self) {
+        self.stop_keep_awake();
+        self.stop_recording();
+    }
+}
+
+fn module_description(m: ModuleId) -> &'static str {
+    match m {
+        ModuleId::NotchHub => "Media controls, Pomodoro timers, quick notes & drop zone anchored to the Mac notch.",
+        ModuleId::WidgetDock => "Translucent floating macOS widgets for live stats, battery, and quick tasks.",
+        ModuleId::WindowSnapping => "Precision halves, thirds, quarters, maximize, center & undo window layouts.",
+        ModuleId::ScrollingWindows => "PaperWM/niri-inspired horizontal window strip with fluid column widths.",
+        ModuleId::WindowSwitcher => "Instant fuzzy window catalog & Alt-Tab switcher across open apps.",
+        ModuleId::CommandBar => "Unified launcher for apps, all 24 tools, inline math, snippets & clipboard.",
+        ModuleId::ClipboardHistory => "Local SQLite clipboard manager that skips password managers & concealed items.",
+        ModuleId::TextSnippets => "Reusable text templates with dynamic {{date}}, {{uuid}} & {{clipboard}} expansion.",
+        ModuleId::FileShelf => "Temporary drag-and-drop parking tray with one-click convert & archive actions.",
+        ModuleId::KeyboardSounds => "Low-latency pure-Rust DSP mechanical switch acoustics (Topre, MX Blue/Red/Brown, Model F).",
+        ModuleId::InputRemapper => "Native zero-latency macOS hidutil Caps Lock -> Hyper Key & global hotkeys.",
+        ModuleId::ShortcutCheatSheet => "Instant searchable reference for SuperiorMac & macOS keyboard shortcuts.",
+        ModuleId::DiskCleanup => "Parallel cache scanner & BLAKE3 duplicate finder with safe macOS Trash removal.",
+        ModuleId::FileConverter => "In-process Rust image/zstd/zip converter plus Apple Silicon VideoToolbox ffmpeg.",
+        ModuleId::ScreenshotsOcr => "Native macOS screencapture paired with offline Apple Vision text recognition.",
+        ModuleId::ScreenRecorder => "Hardware-encoded screen & audio recorder with local recordings library.",
+        ModuleId::ScreenTools => "HEX/RGB/HSL/OKLCH color picker, WCAG 2.1 contrast auditor, screen ruler & spotlight.",
+        ModuleId::DisplayControl => "Display enumeration, dark mode toggle, brightness control & software dimming shade.",
+        ModuleId::AudioControl => "CoreAudio device routing, system/mic volume & procedural ambient focus soundscapes.",
+        ModuleId::BatteryCare => "Live AppleSmartBattery telemetry, Bluetooth accessory batteries & auditable SMC helper.",
+        ModuleId::MenuBar => "Live CPU/RAM/Battery menu bar telemetry, calendar & tray controls.",
+        ModuleId::PowerFocus => "Native caffeinate Keep Awake, Pomodoro/break timers, Auto Quit & Clean Mode.",
+        ModuleId::ScreenShield => "One-click presentation safety: hide desktop icons & clean workspace before sharing.",
+        ModuleId::AiUsage => "Offline-first token & session tracker for Claude Code, Codex, Gemini & Cursor.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn engine_lists_all_24_modules_and_runs_actions() {
+        let engine = SuperiorMacEngine::init_ephemeral().unwrap();
+        assert_eq!(engine.list_modules().len(), 24);
+        assert!(!engine.list_actions(None).is_empty());
+
+        let msg = engine.run_action("timer.pomodoro").unwrap();
+        assert!(msg.contains("Pomodoro"));
+        assert!(engine.timer_snapshot().active);
+
+        let calc = engine.command_bar_search("1920 / 2");
+        assert_eq!(calc[0].kind, "calc");
+        assert_eq!(calc[0].payload, "960");
+    }
+}

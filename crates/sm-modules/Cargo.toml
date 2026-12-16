@@ -1,0 +1,23 @@
+[package]
+name = "sm-modules"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+image.workspace = true
+rayon.workspace = true
+rodio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sm-config.workspace = true
+sm-macos.workspace = true
+sm-storage.workspace = true
+uuid.workspace = true
+walkdir.workspace = true
+zip.workspace = true
+zstd.workspace = true
