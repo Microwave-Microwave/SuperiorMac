@@ -199,7 +199,7 @@ pub fn sync_master_service_overlays(app: &AppHandle, cfg: &SuperiorMacConfig) {
     let _ = overlays::set_widget_dock_visible(app, master && cfg.is_enabled(ModuleId::WidgetDock));
     if !master {
         let _ = overlays::set_file_shelf_visible(app, false);
-        let _ = overlays::hide_command_bar(app);
+        overlays::hide_command_bar(app);
         let _ = overlays::set_cursor_spotlight(app, false, cfg.input.cursor_spotlight_radius);
         let _ = overlays::set_dimming_shade(app, 0);
         if let Some(tray) = app.tray_by_id("superiormac-tray") {

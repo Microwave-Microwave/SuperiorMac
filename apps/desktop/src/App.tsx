@@ -411,7 +411,7 @@ export default function App() {
           <MacSwitch
             checked={masterEnabled}
             onChange={handleToggleMaster}
-            label="Toggle all SuperiorMac services"
+            ariaLabel="Toggle all SuperiorMac services"
           />
         </div>
 

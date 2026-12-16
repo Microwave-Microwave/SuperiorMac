@@ -13,6 +13,14 @@ if [ ! -d "${APP_BUNDLE}" ]; then
   exit 1
 fi
 
+# Guard: verify the built .app bundle version matches Cargo.toml so stale bundles can NEVER be packaged!
+EXPECTED_VER="$(awk -F'"' '/^version = "/ { print $2; exit }' "${ROOT_DIR}/Cargo.toml")"
+BUNDLE_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${APP_BUNDLE}/Contents/Info.plist")"
+if [ "${BUNDLE_VER}" != "${EXPECTED_VER}" ]; then
+  echo "Error: Stale app bundle! Info.plist is v${BUNDLE_VER}, expected v${EXPECTED_VER} from Cargo.toml." >&2
+  exit 1
+fi
+
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 
