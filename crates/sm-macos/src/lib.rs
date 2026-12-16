@@ -3,6 +3,8 @@ pub mod battery;
 pub mod capture;
 pub mod clipboard;
 pub mod displays;
+pub mod events;
+pub mod permissions;
 pub mod system;
 pub mod windows;
 

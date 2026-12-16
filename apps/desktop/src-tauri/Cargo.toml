@@ -17,6 +17,7 @@ sm-mcp.workspace = true
 sm-modules.workspace = true
 sm-storage.workspace = true
 tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
+tauri-plugin-global-shortcut = "2"
 window-vibrancy = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]

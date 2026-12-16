@@ -2,16 +2,44 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { NotchOverlayApp } from "./components/NotchOverlayApp";
+import {
+  DimmingShadeOverlayApp,
+  FileShelfOverlayApp,
+  FloatingCommandBarApp,
+  FullscreenCleanModeApp,
+  WidgetDockOverlayApp,
+} from "./components/OverlayApps";
 import "./styles/macos.css";
 
 const params = new URLSearchParams(window.location.search);
-const isNotchView = params.get("view") === "notch";
+const view = params.get("view");
 
-if (isNotchView) {
+if (view && view !== "clean_mode") {
   document.documentElement.classList.add("notch-window");
   document.body.classList.add("notch-window");
 }
 
+function RootView() {
+  switch (view) {
+    case "notch":
+      return <NotchOverlayApp />;
+    case "command_bar":
+      return <FloatingCommandBarApp />;
+    case "widget_dock":
+      return <WidgetDockOverlayApp />;
+    case "file_shelf":
+      return <FileShelfOverlayApp />;
+    case "dimming":
+      return <DimmingShadeOverlayApp initialPct={Number(params.get("pct") || "0")} />;
+    case "clean_mode":
+      return <FullscreenCleanModeApp />;
+    default:
+      return <App />;
+  }
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>{isNotchView ? <NotchOverlayApp /> : <App />}</React.StrictMode>
+  <React.StrictMode>
+    <RootView />
+  </React.StrictMode>
 );

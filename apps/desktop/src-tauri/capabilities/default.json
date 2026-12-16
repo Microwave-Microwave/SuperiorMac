@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2/capability",
   "identifier": "default",
-  "description": "Default capability for SuperiorMac main and floating Notch Hub windows",
-  "windows": ["main", "notch"],
+  "description": "Default capability for SuperiorMac main and all floating macOS overlay windows",
+  "windows": ["main", "notch", "command_bar", "widget_dock", "file_shelf", "dimming_shade", "clean_mode"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

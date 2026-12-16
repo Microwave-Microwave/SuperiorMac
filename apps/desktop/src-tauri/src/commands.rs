@@ -50,17 +50,42 @@ pub fn set_window_theme(window: WebviewWindow, theme: String) -> Result<(), Stri
 
 #[tauri::command]
 pub fn set_notch_expanded(app: AppHandle, expanded: bool) -> Result<(), String> {
-    crate::notch::set_notch_expanded(&app, expanded)
+    crate::overlays::set_notch_expanded(&app, expanded)
 }
 
 #[tauri::command]
 pub fn set_notch_visible(app: AppHandle, visible: bool) -> Result<bool, String> {
-    crate::notch::set_notch_visible(&app, visible)
+    crate::overlays::set_notch_visible(&app, visible)
 }
 
 #[tauri::command]
 pub fn is_notch_visible(app: AppHandle) -> bool {
-    crate::notch::is_notch_visible(&app)
+    crate::overlays::is_notch_visible(&app)
+}
+
+#[tauri::command]
+pub fn toggle_floating_command_bar(app: AppHandle) -> Result<bool, String> {
+    crate::overlays::toggle_command_bar(&app)
+}
+
+#[tauri::command]
+pub fn hide_floating_command_bar(app: AppHandle) {
+    crate::overlays::hide_command_bar(&app);
+}
+
+#[tauri::command]
+pub fn set_widget_dock_visible(app: AppHandle, visible: bool) -> Result<bool, String> {
+    crate::overlays::set_widget_dock_visible(&app, visible)
+}
+
+#[tauri::command]
+pub fn set_file_shelf_visible(app: AppHandle, visible: bool) -> Result<bool, String> {
+    crate::overlays::set_file_shelf_visible(&app, visible)
+}
+
+#[tauri::command]
+pub fn set_clean_mode_fullscreen(app: AppHandle, active: bool) -> Result<bool, String> {
+    crate::overlays::set_clean_mode_overlay(&app, active)
 }
 
 #[tauri::command]
@@ -70,6 +95,21 @@ pub fn show_main_window(app: AppHandle) -> Result<(), String> {
         let _ = w.set_focus();
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_permissions() -> sm_macos::permissions::MacPermissionsStatus {
+    sm_macos::permissions::check_permissions()
+}
+
+#[tauri::command]
+pub fn open_privacy_pane(pane: String) -> Result<(), String> {
+    sm_macos::permissions::open_privacy_pane(&pane).map_err(err_str)
+}
+
+#[tauri::command]
+pub fn is_keyboard_tap_active(state: State<'_, AppState>) -> bool {
+    state.engine.is_keyboard_tap_active()
 }
 
 // --- Core & Config ---
@@ -87,8 +127,17 @@ pub fn set_module_enabled(
     enabled: bool,
 ) -> Result<ModuleStatus, String> {
     let status = state.engine.set_module_enabled(&id, enabled).map_err(err_str)?;
-    if status.id == "notch_hub" {
-        let _ = crate::notch::set_notch_visible(&app, enabled);
+    match status.id.as_str() {
+        "notch_hub" => {
+            let _ = crate::overlays::set_notch_visible(&app, enabled);
+        }
+        "widget_dock" => {
+            let _ = crate::overlays::set_widget_dock_visible(&app, enabled);
+        }
+        "file_shelf" => {
+            let _ = crate::overlays::set_file_shelf_visible(&app, enabled);
+        }
+        _ => {}
     }
     Ok(status)
 }
@@ -387,6 +436,25 @@ pub fn preview_focus_sound(kind: String, volume: f32) {
     sm_modules::keyboard_sounds::play_focus_sound_sample(&kind, volume, 2.2);
 }
 
+#[tauri::command]
+pub fn set_focus_sound(
+    state: State<'_, AppState>,
+    kind: String,
+    volume: f32,
+) -> Option<String> {
+    state.engine.set_focus_sound(&kind, volume)
+}
+
+#[tauri::command]
+pub fn get_focus_sound(state: State<'_, AppState>) -> Option<String> {
+    state.engine.current_focus_sound()
+}
+
+#[tauri::command]
+pub async fn pick_screen_color_native() -> Result<String, String> {
+    run_blocking(|| sm_macos::capture::pick_screen_color_native().map_err(err_str)).await?
+}
+
 // --- Disk Cleanup & File Converter ---
 
 #[tauri::command]
@@ -531,8 +599,13 @@ pub async fn nudge_brightness(up: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn set_display_dimming(state: State<'_, AppState>, pct: u8) -> u8 {
-    state.engine.set_dimming(pct)
+pub fn set_display_dimming(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    pct: u8,
+) -> Result<u8, String> {
+    let v = state.engine.set_dimming(pct);
+    crate::overlays::set_dimming_shade(&app, v)
 }
 
 #[tauri::command]

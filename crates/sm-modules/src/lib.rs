@@ -18,6 +18,7 @@ use sm_macos::windows::{ScreenRect, WindowInfo};
 use sm_storage::{ClipboardEntry, ColorEntry, QuickNote, ShelfItem, Storage, TextSnippet};
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,6 +82,9 @@ pub struct SuperiorMacEngine {
     hyper_key_active: Mutex<bool>,
     clean_mode_active: Mutex<bool>,
     display_dimming_pct: Mutex<u8>,
+    focus_sound: keyboard_sounds::FocusSoundController,
+    keyboard_sounds_enabled: Arc<AtomicBool>,
+    keyboard_tap_active: AtomicBool,
 }
 
 impl SuperiorMacEngine {
@@ -100,6 +104,7 @@ impl SuperiorMacEngine {
 
     fn from_parts(config: SuperiorMacConfig, storage: Storage) -> Self {
         let default_w = config.window_manager.scrolling_default_width_pct;
+        let kb_enabled = config.is_enabled(ModuleId::KeyboardSounds);
         Self {
             config: Arc::new(RwLock::new(config)),
             storage: Arc::new(storage),
@@ -114,7 +119,103 @@ impl SuperiorMacEngine {
             hyper_key_active: Mutex::new(false),
             clean_mode_active: Mutex::new(false),
             display_dimming_pct: Mutex::new(0),
+            focus_sound: keyboard_sounds::FocusSoundController::new(),
+            keyboard_sounds_enabled: Arc::new(AtomicBool::new(kb_enabled)),
+            keyboard_tap_active: AtomicBool::new(false),
         }
+    }
+
+    /// Starts real macOS background engines for the desktop app (Global Keyboard Sounds CGEventTap,
+    /// Clipboard watcher, AI-aware Keep Awake, and Auto Quit).
+    pub fn start_desktop_daemons(self: &Arc<Self>) {
+        // 1. Real macOS CGEventTap for system-wide Mechanical Keyboard Sounds
+        let cfg_arc = Arc::clone(&self.config);
+        let kb_flag = Arc::clone(&self.keyboard_sounds_enabled);
+        let player = Arc::new(keyboard_sounds::KeystrokeAudioPlayer::new());
+        let tap_ok = sm_macos::events::spawn_global_keydown_listener(kb_flag, move |keycode| {
+            let ks = cfg_arc.read().unwrap().keyboard_sounds.clone();
+            let is_space = keycode == 49;
+            player.play(&ks.profile, ks.volume, is_space);
+        });
+        self.keyboard_tap_active.store(tap_ok, Ordering::Relaxed);
+
+        // 2. Real Clipboard History watcher (lazy: sleeps quietly if disabled)
+        let clip_engine = Arc::clone(self);
+        std::thread::spawn(move || loop {
+            let interval = clip_engine.get_config().clipboard.poll_interval_ms.max(350);
+            let _ = clip_engine.poll_clipboard_once();
+            std::thread::sleep(std::time::Duration::from_millis(interval));
+        });
+
+        // 3. Real AI-Aware Keep Awake + Auto Quit idle app monitor
+        let power_engine = Arc::clone(self);
+        std::thread::spawn(move || {
+            use std::collections::HashMap;
+            use std::time::Instant;
+            let mut last_active: HashMap<String, Instant> = HashMap::new();
+            let mut ai_held_awake = false;
+
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(15));
+                let cfg = power_engine.get_config();
+
+                // AI-aware Keep Awake
+                if cfg.is_enabled(ModuleId::KeepAwake) && cfg.power.keep_awake_while_ai_works {
+                    let agents = power_engine.detect_active_ai_agents();
+                    if !agents.is_empty() && !power_engine.keep_awake_state().active {
+                        let _ = power_engine.start_keep_awake(
+                            None,
+                            None,
+                            Some(format!("AI active: {}", agents.join(", "))),
+                        );
+                        ai_held_awake = true;
+                    } else if agents.is_empty() && ai_held_awake {
+                        power_engine.stop_keep_awake();
+                        ai_held_awake = false;
+                    }
+                } else if ai_held_awake {
+                    power_engine.stop_keep_awake();
+                    ai_held_awake = false;
+                }
+
+                // Auto Quit idle apps
+                if cfg.is_enabled(ModuleId::AutoQuit) && !cfg.power.auto_quit_apps.is_empty() {
+                    let now = Instant::now();
+                    let wins = power_engine.list_windows();
+                    let idle_secs = (cfg.power.auto_quit_idle_minutes.max(1) as u64) * 60;
+                    for w in &wins {
+                        if w.is_frontmost {
+                            last_active.insert(w.app_name.clone(), now);
+                        } else {
+                            last_active.entry(w.app_name.clone()).or_insert(now);
+                        }
+                    }
+                    for target in &cfg.power.auto_quit_apps {
+                        let is_running = wins.iter().any(|w| w.app_name == *target && !w.is_frontmost);
+                        if is_running {
+                            if let Some(seen) = last_active.get(target) {
+                                if now.duration_since(*seen).as_secs() >= idle_secs {
+                                    let _ = sm_macos::windows::quit_app(target);
+                                    last_active.remove(target);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    pub fn is_keyboard_tap_active(&self) -> bool {
+        self.keyboard_tap_active.load(Ordering::Relaxed)
+    }
+
+    pub fn set_focus_sound(&self, kind: &str, volume: f32) -> Option<String> {
+        self.focus_sound.start(kind, volume)
+    }
+
+    pub fn current_focus_sound(&self) -> Option<String> {
+        self.focus_sound.current()
     }
 
     // --- Module Registry & Config ---
@@ -140,6 +241,9 @@ impl SuperiorMacEngine {
             let mut cfg = self.config.write().unwrap();
             cfg.set_enabled(m, enabled);
             let _ = cfg.save();
+        }
+        if m == ModuleId::KeyboardSounds {
+            self.keyboard_sounds_enabled.store(enabled, Ordering::Relaxed);
         }
         Ok(ModuleStatus {
             id: m.id().to_string(),

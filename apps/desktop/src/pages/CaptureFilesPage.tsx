@@ -235,6 +235,22 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
               <input className="mac-input mono" value={bgColor} onChange={(e) => setBgColor(e.target.value)} style={{ width: 110 }} />
               <button
                 type="button"
+                className="mac-btn primary"
+                onClick={async () => {
+                  try {
+                    const hex = await api.pickScreenColorNative();
+                    setFgColor(hex);
+                    await api.copyText(hex);
+                    onToast(`Sampled ${hex} & copied`);
+                  } catch (e) {
+                    onToast(String(e));
+                  }
+                }}
+              >
+                <Pipette size={12} /> Eyedropper
+              </button>
+              <button
+                type="button"
                 className="mac-btn"
                 onClick={async () => {
                   const saved = await api.saveColor(fgColor);
@@ -242,7 +258,7 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
                   onToast(`Saved ${saved.hex}`);
                 }}
               >
-                <Pipette size={12} /> Save
+                Save
               </button>
             </div>
 

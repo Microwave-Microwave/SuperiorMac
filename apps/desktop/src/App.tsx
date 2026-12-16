@@ -188,6 +188,14 @@ export default function App() {
     [showToast]
   );
 
+  const handleEnterCleanMode = useCallback(() => {
+    if (isTauriRuntime()) {
+      api.setCleanModeFullscreen(true).catch(() => setCleanMode(true));
+    } else {
+      setCleanMode(true);
+    }
+  }, []);
+
   const activeNav = NAV_ITEMS.find((n) => n.id === page) ?? NAV_ITEMS[0];
   const enabledCount = modules.filter((m) => m.enabled).length;
   const filteredNav = NAV_ITEMS.filter(
@@ -305,7 +313,7 @@ export default function App() {
               onToggleTheme={handleToggleTheme}
               onToggleModule={handleToggleModule}
               onOpenCommandBar={() => setCmdOpen(true)}
-              onOpenCleanMode={() => setCleanMode(true)}
+              onOpenCleanMode={handleEnterCleanMode}
               onRefresh={refreshTelemetry}
               onToast={showToast}
               onNavigate={(p) => setPage(p as PageId)}
@@ -323,7 +331,7 @@ export default function App() {
             <WindowsInputPage
               config={config}
               onUpdateConfig={persistConfig}
-              onOpenCleanMode={() => setCleanMode(true)}
+              onOpenCleanMode={handleEnterCleanMode}
               onToast={showToast}
             />
           )}
@@ -337,7 +345,7 @@ export default function App() {
               system={system}
               battery={battery}
               onRefresh={refreshTelemetry}
-              onOpenCleanMode={() => setCleanMode(true)}
+              onOpenCleanMode={handleEnterCleanMode}
               onToast={showToast}
             />
           )}

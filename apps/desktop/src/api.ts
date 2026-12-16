@@ -198,7 +198,31 @@ export const api = {
   setNotchVisible: (visible: boolean) =>
     call<boolean>("set_notch_visible", { visible }, () => visible),
   isNotchVisible: () => call<boolean>("is_notch_visible", undefined, () => true),
+  toggleFloatingCommandBar: () =>
+    call<boolean>("toggle_floating_command_bar", undefined, () => false),
+  hideFloatingCommandBar: () =>
+    call<void>("hide_floating_command_bar", undefined, () => undefined),
+  setWidgetDockVisible: (visible: boolean) =>
+    call<boolean>("set_widget_dock_visible", { visible }, () => visible),
+  setFileShelfVisible: (visible: boolean) =>
+    call<boolean>("set_file_shelf_visible", { visible }, () => visible),
+  setCleanModeFullscreen: (active: boolean) =>
+    call<boolean>("set_clean_mode_fullscreen", { active }, () => active),
   showMainWindow: () => call<void>("show_main_window", undefined, () => undefined),
+  getPermissions: () =>
+    call<{ accessibility: boolean; input_monitoring: boolean; screen_recording: boolean }>(
+      "get_permissions",
+      undefined,
+      () => ({ accessibility: true, input_monitoring: true, screen_recording: false })
+    ),
+  openPrivacyPane: (pane: string) =>
+    call<void>("open_privacy_pane", { pane }, () => undefined),
+  isKeyboardTapActive: () => call<boolean>("is_keyboard_tap_active", undefined, () => true),
+  setFocusSound: (kind: string, volume: number) =>
+    call<string | null>("set_focus_sound", { kind, volume }, () => (kind === "none" ? null : kind)),
+  getFocusSound: () => call<string | null>("get_focus_sound", undefined, () => null),
+  pickScreenColorNative: () =>
+    call<string>("pick_screen_color_native", undefined, () => "#0A84FF"),
   getConfig: () => call<SuperiorMacConfig>("get_config", undefined, () => ({ ...previewState.config })),
   updateConfig: (config: SuperiorMacConfig) =>
     call<SuperiorMacConfig>("update_config", { config }, () => {

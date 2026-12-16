@@ -62,12 +62,18 @@ export function SystemPowerAiPage({
   const [aiReport, setAiReport] = useState<AiUsageReport | null>(null);
   const [dimming, setDimming] = useState(0);
   const [autoQuitInput, setAutoQuitInput] = useState("");
+  const [activeSound, setActiveSound] = useState<string | null>(null);
+  const [perms, setPerms] = useState<{
+    accessibility: boolean;
+    input_monitoring: boolean;
+    screen_recording: boolean;
+  } | null>(null);
 
   const chargeLimit = config?.battery.charge_limit_percent ?? 80;
   const chargeLimitEnabled = config?.battery.charge_limit_enabled ?? false;
 
   const load = async () => {
-    const [acc, disp, aud, vol, ka, agents, ai] = await Promise.all([
+    const [acc, disp, aud, vol, ka, agents, ai, sound, p] = await Promise.all([
       api.getAccessoryBatteries(),
       api.listDisplays(),
       api.listAudioDevices(),
@@ -75,6 +81,8 @@ export function SystemPowerAiPage({
       api.getKeepAwake(),
       api.detectActiveAiAgents(),
       api.getAiUsage(),
+      api.getFocusSound(),
+      api.getPermissions(),
     ]);
     setAccessories(acc);
     setDisplays(disp);
@@ -83,6 +91,8 @@ export function SystemPowerAiPage({
     setKeepAwake(ka);
     setActiveAgents(agents);
     setAiReport(ai);
+    setActiveSound(sound);
+    setPerms(p);
   };
 
   useEffect(() => {
@@ -295,27 +305,35 @@ export function SystemPowerAiPage({
             </div>
             <div className="mac-row">
               <div>
-                <div className="mac-row-label">Focus Soundscapes (Rust DSP)</div>
-                <div className="mac-row-sub">Procedural ambient noise — zero audio files.</div>
+                <div className="mac-row-label">Focus Soundscapes (Continuous Rust DSP)</div>
+                <div className="mac-row-sub">
+                  {activeSound ? `Playing ${activeSound.replace("_", " ")} continuously` : "Click to start continuous ambient audio."}
+                </div>
               </div>
               <div style={{ display: "flex", gap: 5 }}>
                 {[
                   ["brown_noise", "Brown"],
                   ["pink_noise", "Pink"],
                   ["rain", "Rain"],
-                ].map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className="mac-btn subtle"
-                    onClick={() => {
-                      api.previewFocusSound(id, 0.35);
-                      onToast(`Playing ${label} focus sample`);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
+                ].map(([id, label]) => {
+                  const playing = activeSound === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className={playing ? "mac-btn primary" : "mac-btn subtle"}
+                      onClick={async () => {
+                        const next = playing
+                          ? await api.setFocusSound("none", 0)
+                          : await api.setFocusSound(id, 0.35);
+                        setActiveSound(next);
+                        onToast(next ? `Playing continuous ${label} noise` : "Stopped focus sound");
+                      }}
+                    >
+                      {playing ? `Stop ${label}` : label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div className="mac-card-pad" style={{ fontSize: 11.5, color: "var(--mac-text-secondary)" }}>
@@ -544,6 +562,37 @@ export function SystemPowerAiPage({
           </div>
         ))}
       </div>
+
+      {perms && (
+        <>
+          <div className="mac-section-header">macOS System Permissions (Live Preflight)</div>
+          <div className="mac-card">
+            {[
+              ["accessibility", "Accessibility (Window Snapping & Global Shortcuts)", perms.accessibility],
+              ["input_monitoring", "Input Monitoring (Global Keyboard Sounds CGEventTap)", perms.input_monitoring],
+              ["screen_recording", "Screen Recording (Screenshots & Hardware Capture)", perms.screen_recording],
+            ].map(([pane, label, granted]) => (
+              <div key={String(pane)} className="mac-row">
+                <div className="mac-row-label">{String(label)}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className={`mac-badge ${granted ? "green" : "orange"}`}>
+                    {granted ? "Granted" : "Needs Permission"}
+                  </span>
+                  {!granted && (
+                    <button
+                      type="button"
+                      className="mac-btn subtle"
+                      onClick={() => api.openPrivacyPane(String(pane))}
+                    >
+                      Open Settings
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <div className="mac-card mac-card-pad" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--mac-text-secondary)" }}>

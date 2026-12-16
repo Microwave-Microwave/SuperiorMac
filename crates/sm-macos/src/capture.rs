@@ -107,3 +107,43 @@ pub fn start_screen_recording(output_path: &Path, include_audio: bool) -> Result
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
     Ok(cmd.spawn()?)
 }
+
+/// Opens Apple's native magnifying-glass screen eyedropper (`NSColorSampler`) and returns `#RRGGBB`.
+pub fn pick_screen_color_native() -> Result<String> {
+    let swift_script = r##"
+import AppKit
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let sampler = NSColorSampler()
+sampler.show { selected in
+    if let c = selected?.usingColorSpace(.sRGB) {
+        let r = Int(round(c.redComponent * 255))
+        let g = Int(round(c.greenComponent * 255))
+        let b = Int(round(c.blueComponent * 255))
+        print(String(format: "#%02X%02X%02X", r, g, b))
+        exit(0)
+    } else {
+        exit(1)
+    }
+}
+RunLoop.main.run()
+"##;
+    let mut child = Command::new("/usr/bin/swift")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write;
+        stdin.write_all(swift_script.as_bytes())?;
+    }
+    let output = child.wait_with_output()?;
+    if output.status.success() {
+        let hex = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if hex.starts_with('#') && hex.len() == 7 {
+            return Ok(hex);
+        }
+    }
+    Err(anyhow!("Color picking cancelled"))
+}
