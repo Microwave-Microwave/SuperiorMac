@@ -416,25 +416,66 @@ button.mac-card:active {
   margin-top: 2px;
 }
 
-/* Native macOS Toggle Switch (high-contrast unmistakable ON/OFF states) */
+/* Transparent root when rendered as the physical MacBook Notch overlay window */
+html.notch-window,
+body.notch-window,
+html.notch-window #root {
+  background: transparent !important;
+}
+
+.notch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f5f5f7;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease;
+}
+
+.notch-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.notch-btn.active-green {
+  background: rgba(48, 209, 88, 0.22);
+  border-color: rgba(48, 209, 88, 0.45);
+  color: #30d158;
+}
+
+.notch-btn.active-blue {
+  background: rgba(10, 132, 255, 0.24);
+  border-color: rgba(10, 132, 255, 0.5);
+  color: #64a8ff;
+}
+
+/* Native macOS Toggle Switch — pixel-perfect 2px inset on all 4 sides */
 .mac-switch {
   width: 38px;
   height: 22px;
   border-radius: 999px;
   border: none;
-  padding: 2px;
+  padding: 0;
+  margin: 0;
   cursor: pointer;
   background: var(--mac-switch-off);
   position: relative;
-  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+  transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1);
   flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
+  display: inline-block;
+  vertical-align: middle;
 }
 
 .mac-switch.on {
   background: var(--mac-blue);
-  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
 }
 
 .mac-switch.on.green {
@@ -442,17 +483,19 @@ button.mac-card:active {
 }
 
 .mac-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
   width: 18px;
   height: 18px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
-  transform: translateX(0);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.26), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  transition: left 190ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mac-switch.on .mac-switch-thumb {
-  transform: translateX(16px);
+  left: 18px;
 }
 
 /* Native macOS Buttons — NEVER wrap or clip vertically! */
@@ -500,8 +543,13 @@ button.mac-card:active {
 
 .mac-btn.danger {
   color: var(--mac-red);
-  border-color: rgba(255, 59, 48, 0.32);
+  border-color: var(--mac-border-strong);
+  background: var(--mac-card-bg);
+}
+
+.mac-btn.danger:hover {
   background: var(--mac-red-soft);
+  border-color: rgba(255, 59, 48, 0.28);
 }
 
 .mac-btn.subtle {

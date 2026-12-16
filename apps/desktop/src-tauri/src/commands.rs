@@ -18,7 +18,7 @@ use sm_modules::{
 use sm_storage::{ClipboardEntry, ColorEntry, QuickNote, ShelfItem, TextSnippet};
 use std::path::Path;
 use std::sync::Arc;
-use tauri::{State, Theme, WebviewWindow};
+use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
 
 pub struct AppState {
     pub engine: Arc<SuperiorMacEngine>,
@@ -36,7 +36,7 @@ async fn run_blocking<T: Send + 'static, F: FnOnce() -> T + Send + 'static>(
         .map_err(|e| e.to_string())
 }
 
-// --- Native Window Theme Sync ---
+// --- Native Window Theme Sync & Floating Notch Overlay ---
 
 #[tauri::command]
 pub fn set_window_theme(window: WebviewWindow, theme: String) -> Result<(), String> {
@@ -48,6 +48,30 @@ pub fn set_window_theme(window: WebviewWindow, theme: String) -> Result<(), Stri
     window.set_theme(target).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+pub fn set_notch_expanded(app: AppHandle, expanded: bool) -> Result<(), String> {
+    crate::notch::set_notch_expanded(&app, expanded)
+}
+
+#[tauri::command]
+pub fn set_notch_visible(app: AppHandle, visible: bool) -> Result<bool, String> {
+    crate::notch::set_notch_visible(&app, visible)
+}
+
+#[tauri::command]
+pub fn is_notch_visible(app: AppHandle) -> bool {
+    crate::notch::is_notch_visible(&app)
+}
+
+#[tauri::command]
+pub fn show_main_window(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    Ok(())
+}
+
 // --- Core & Config ---
 
 #[tauri::command]
@@ -57,11 +81,16 @@ pub fn list_modules(state: State<'_, AppState>) -> Vec<ModuleStatus> {
 
 #[tauri::command]
 pub fn set_module_enabled(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
     enabled: bool,
 ) -> Result<ModuleStatus, String> {
-    state.engine.set_module_enabled(&id, enabled).map_err(err_str)
+    let status = state.engine.set_module_enabled(&id, enabled).map_err(err_str)?;
+    if status.id == "notch_hub" {
+        let _ = crate::notch::set_notch_visible(&app, enabled);
+    }
+    Ok(status)
 }
 
 #[tauri::command]

@@ -1,4 +1,5 @@
 mod commands;
+mod notch;
 
 use commands::AppState;
 use sm_modules::SuperiorMacEngine;
@@ -47,8 +48,16 @@ pub fn run() {
                 }
             }
 
+            // Spawn the real physical-notch floating Notch Hub overlay if enabled in config.toml
+            let notch_enabled = tray_engine
+                .get_config()
+                .is_enabled(sm_config::ModuleId::NotchHub);
+            let _ = notch::ensure_notch_window(app.handle(), notch_enabled);
+
             // Native macOS menu bar tray icon with quick actions
             let show_item = MenuItem::with_id(app, "show", "Open SuperiorMac", true, None::<&str>)?;
+            let notch_item =
+                MenuItem::with_id(app, "notch", "Toggle Notch Hub Overlay", true, None::<&str>)?;
             let awake_item =
                 MenuItem::with_id(app, "awake", "Keep Awake (60m)", true, None::<&str>)?;
             let shield_item = MenuItem::with_id(
@@ -63,7 +72,14 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Quit SuperiorMac", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
-                &[&show_item, &awake_item, &shield_item, &pomo_item, &quit_item],
+                &[
+                    &show_item,
+                    &notch_item,
+                    &awake_item,
+                    &shield_item,
+                    &pomo_item,
+                    &quit_item,
+                ],
             )?;
 
             let te = Arc::clone(&tray_engine);
@@ -77,6 +93,10 @@ pub fn run() {
                             let _ = w.show();
                             let _ = w.set_focus();
                         }
+                    }
+                    "notch" => {
+                        let currently = notch::is_notch_visible(app);
+                        let _ = notch::set_notch_visible(app, !currently);
                     }
                     "awake" => {
                         let _ = te.run_action("power.keep_awake_on");
@@ -98,6 +118,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::set_window_theme,
+            commands::set_notch_expanded,
+            commands::set_notch_visible,
+            commands::is_notch_visible,
+            commands::show_main_window,
             commands::list_modules,
             commands::set_module_enabled,
             commands::get_config,

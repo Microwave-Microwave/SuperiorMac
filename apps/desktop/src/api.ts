@@ -193,6 +193,12 @@ const previewState = {
 export const api = {
   setWindowTheme: (theme: "light" | "dark" | "system") =>
     call<void>("set_window_theme", { theme }, () => undefined),
+  setNotchExpanded: (expanded: boolean) =>
+    call<void>("set_notch_expanded", { expanded }, () => undefined),
+  setNotchVisible: (visible: boolean) =>
+    call<boolean>("set_notch_visible", { visible }, () => visible),
+  isNotchVisible: () => call<boolean>("is_notch_visible", undefined, () => true),
+  showMainWindow: () => call<void>("show_main_window", undefined, () => undefined),
   getConfig: () => call<SuperiorMacConfig>("get_config", undefined, () => ({ ...previewState.config })),
   updateConfig: (config: SuperiorMacConfig) =>
     call<SuperiorMacConfig>("update_config", { config }, () => {

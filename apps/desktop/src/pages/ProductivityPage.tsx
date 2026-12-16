@@ -39,12 +39,14 @@ export function ProductivityPage({
   const [noteInput, setNoteInput] = useState("");
   const [newAppName, setNewAppName] = useState("");
   const [newAppKey, setNewAppKey] = useState("");
+  const [notchVisible, setNotchVisible] = useState(true);
 
   const loadAll = async () => {
     setClips(await api.listClipboard(clipQuery || undefined));
     setSnippets(await api.listSnippets());
     setShelf(await api.listShelfItems());
     setNotes(await api.listNotes());
+    setNotchVisible(await api.isNotchVisible());
   };
 
   useEffect(() => {
@@ -53,16 +55,33 @@ export function ProductivityPage({
 
   return (
     <div className="mac-page-max">
-      <div className="mac-section-header">Notch Hub & Media Auto Pause (Persisted)</div>
+      <div className="mac-section-header">Notch Hub — Live Floating MacBook Notch Overlay</div>
       <div className="mac-card">
         <div className="mac-row">
           <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
             <MacToolIcon id="notch_hub" size={32} />
             <div>
-              <div className="mac-row-label">Media Auto Pause</div>
+              <div className="mac-row-label">Show Floating Notch Hub at Top of Screen</div>
               <div className="mac-row-sub">
-                Automatically pauses Music or Spotify when a browser video starts, and resumes when it pauses.
+                Anchors to your MacBook’s physical notch. Move your cursor to the top-center notch to expand Music, Timers, Quick Notes, Keep Awake & Shield from any app.
               </div>
+            </div>
+          </div>
+          <MacSwitch
+            green
+            checked={notchVisible}
+            onChange={async (v) => {
+              const next = await api.setNotchVisible(v);
+              setNotchVisible(next);
+              onToast(next ? "Floating Notch Hub shown at top-center of screen" : "Floating Notch Hub hidden");
+            }}
+          />
+        </div>
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">Media Auto Pause</div>
+            <div className="mac-row-sub">
+              Automatically pauses Music or Spotify when a browser video starts, and resumes when it pauses.
             </div>
           </div>
           <MacSwitch
@@ -107,28 +126,7 @@ export function ProductivityPage({
         </div>
       </div>
 
-      <div className="mac-row-header">
-        <div className="mac-section-header" style={{ margin: 0 }}>
-          Clipboard History (SQLite · Skips Password Managers)
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span className="mac-badge green">
-            <ShieldCheck size={12} /> Password Managers Excluded
-          </span>
-          <button
-            type="button"
-            className="mac-btn danger"
-            onClick={async () => {
-              const n = await api.clearClipboard(true);
-              onToast(`Cleared ${n} unpinned items`);
-              loadAll();
-            }}
-          >
-            Clear Unpinned
-          </button>
-        </div>
-      </div>
-
+      <div className="mac-section-header">Clipboard History</div>
       <div className="mac-card">
         <div className="mac-row">
           <div style={{ position: "relative", flex: 1 }}>
@@ -147,9 +145,37 @@ export function ProductivityPage({
               onChange={(e) => setClipQuery(e.target.value)}
             />
           </div>
-          <button type="button" className="mac-btn" onClick={loadAll}>
-            Sync Now
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button type="button" className="mac-btn" onClick={loadAll}>
+              Sync
+            </button>
+            <button
+              type="button"
+              className="mac-btn danger"
+              onClick={async () => {
+                const n = await api.clearClipboard(true);
+                onToast(`Cleared ${n} unpinned items`);
+                loadAll();
+              }}
+            >
+              Clear Unpinned
+            </button>
+          </div>
+        </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "7px 16px",
+            fontSize: 11.5,
+            color: "var(--mac-text-secondary)",
+            background: "var(--mac-recessed)",
+            borderBottom: "1px solid var(--mac-border)",
+          }}
+        >
+          <ShieldCheck size={13} color="var(--mac-green)" style={{ flexShrink: 0 }} />
+          <span>Password managers (1Password, Bitwarden, KeePassXC, Apple Passwords) and concealed items are never recorded.</span>
         </div>
 
         <div style={{ maxHeight: 240, overflowY: "auto" }}>
@@ -193,7 +219,7 @@ export function ProductivityPage({
                   </button>
                   <button
                     type="button"
-                    className={`mac-btn subtle ${c.pinned ? "primary" : ""}`}
+                    className={c.pinned ? "mac-btn primary" : "mac-btn subtle"}
                     onClick={async () => {
                       await api.toggleClipboardPin(c.id);
                       loadAll();
