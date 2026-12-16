@@ -195,49 +195,60 @@ impl SuperiorMacEngine {
     /// 3. Clipboard History Watcher (password-manager aware)
     /// 4. AI-Aware Keep Awake + Auto Quit + Media Auto Pause daemon
     pub fn start_desktop_daemons(self: &Arc<Self>) {
-        // 1. Unified CGEventTap
+        // 1. Unified CGEventTap (Keyboard Sounds down + up, Auto-Expanding Snippets, Mouse Smooth/Reverse Scroll)
         let cfg_arc = Arc::clone(&self.config);
         let storage_arc = Arc::clone(&self.storage);
         let flags = self.event_flags.clone();
-        let player = Arc::new(keyboard_sounds::KeystrokeAudioPlayer::new());
         let typed_buf = Arc::new(Mutex::new(String::with_capacity(64)));
-        let tap_ok = sm_macos::events::spawn_global_event_tap(flags, move |keycode, ch| {
-            let cfg = cfg_arc.read().unwrap().clone();
-            if cfg.is_enabled(ModuleId::KeyboardSounds) {
-                let is_space = keycode == 49;
-                player.play(&cfg.keyboard_sounds.profile, cfg.keyboard_sounds.volume, is_space);
-            }
-            if cfg.is_enabled(ModuleId::TextSnippets) {
-                let mut buf = typed_buf.lock().unwrap();
-                if keycode == 51 {
-                    buf.pop();
-                } else if let Some(c) = ch {
-                    buf.push(c);
-                    if buf.len() > 40 {
-                        let drop_n = buf.len() - 40;
-                        buf.drain(..drop_n);
-                    }
-                    if let Ok(snips) = storage_arc.list_snippets() {
-                        if let Some(matched) = snips
-                            .into_iter()
-                            .find(|s| s.keyword.len() >= 2 && buf.ends_with(&s.keyword))
-                        {
-                            let kw_len = matched.keyword.chars().count();
-                            buf.clear();
-                            let expanded = snippets::expand_snippet_template(&matched.body, None);
-                            let _ = storage_arc.increment_snippet_use(&matched.id);
-                            std::thread::spawn(move || {
-                                if sm_macos::clipboard::set_clipboard_text(&expanded).is_ok() {
-                                    sm_macos::events::replace_typed_keyword_with_paste(kw_len);
-                                }
-                            });
-                        }
-                    }
-                } else {
-                    buf.clear();
+        let tap_ok =
+            sm_macos::events::spawn_global_event_tap(flags, move |keycode, ch, is_up, is_repeat| {
+                let cfg = cfg_arc.read().unwrap().clone();
+                if cfg.is_enabled(ModuleId::KeyboardSounds)
+                    && !is_repeat
+                    && (!is_up || cfg.keyboard_sounds.play_key_up)
+                {
+                    let kind = keyboard_sounds::KeyKind::from_macos_keycode(keycode);
+                    keyboard_sounds::global_player().play_key(
+                        &cfg.keyboard_sounds.profile,
+                        cfg.keyboard_sounds.volume,
+                        kind,
+                        is_up,
+                        cfg.keyboard_sounds.custom_sound_path.clone(),
+                        cfg.keyboard_sounds.custom_spacebar_path.clone(),
+                    );
                 }
-            }
-        });
+                if !is_up && cfg.is_enabled(ModuleId::TextSnippets) {
+                    let mut buf = typed_buf.lock().unwrap();
+                    if keycode == 51 {
+                        buf.pop();
+                    } else if let Some(c) = ch {
+                        buf.push(c);
+                        if buf.len() > 40 {
+                            let drop_n = buf.len() - 40;
+                            buf.drain(..drop_n);
+                        }
+                        if let Ok(snips) = storage_arc.list_snippets() {
+                            if let Some(matched) = snips
+                                .into_iter()
+                                .find(|s| s.keyword.len() >= 2 && buf.ends_with(&s.keyword))
+                            {
+                                let kw_len = matched.keyword.chars().count();
+                                buf.clear();
+                                let expanded =
+                                    snippets::expand_snippet_template(&matched.body, None);
+                                let _ = storage_arc.increment_snippet_use(&matched.id);
+                                std::thread::spawn(move || {
+                                    if sm_macos::clipboard::set_clipboard_text(&expanded).is_ok() {
+                                        sm_macos::events::replace_typed_keyword_with_paste(kw_len);
+                                    }
+                                });
+                            }
+                        }
+                    } else {
+                        buf.clear();
+                    }
+                }
+            });
         self.keyboard_tap_active.store(tap_ok, Ordering::Relaxed);
 
         // 2. Native MultitouchSupport Trackpad Engine (Middle Click + Trackpad Gestures)
@@ -265,12 +276,14 @@ impl SuperiorMacEngine {
                 std::thread::sleep(std::time::Duration::from_secs(6));
                 let cfg = power_engine.get_config();
 
-                // Media Auto Pause (pauses Music/Spotify while browser video plays, resumes after)
+                // Media Auto Pause (ONLY pauses Apple Music/Spotify while a browser video plays — NEVER pauses the browser!)
                 if cfg.is_enabled(ModuleId::NotchHub) && cfg.notch_hub.media_auto_pause {
                     let browser_playing = sm_macos::audio::is_browser_media_playing();
                     if browser_playing {
                         if let Some(np) = sm_macos::audio::get_now_playing() {
-                            if np.is_playing {
+                            let is_music_app = np.app.eq_ignore_ascii_case("Music")
+                                || np.app.eq_ignore_ascii_case("Spotify");
+                            if np.is_playing && is_music_app {
                                 let _ = sm_macos::audio::media_command("pause");
                                 paused_music_for_browser = true;
                             }
@@ -525,7 +538,13 @@ impl SuperiorMacEngine {
             }
             "sound.keystroke_preview" => {
                 let cfg = self.config.read().unwrap().keyboard_sounds.clone();
-                keyboard_sounds::play_keystroke_preview(&cfg.profile, cfg.volume, false);
+                keyboard_sounds::play_keystroke_preview(
+                    &cfg.profile,
+                    cfg.volume,
+                    false,
+                    cfg.custom_sound_path.clone(),
+                    cfg.custom_spacebar_path.clone(),
+                );
                 Ok(format!("Played {} switch preview.", cfg.profile))
             }
             "notify.ping" => {

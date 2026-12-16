@@ -122,7 +122,14 @@ function defaultPreviewConfig(): SuperiorMacConfig {
       skip_concealed: true,
       excluded_apps: ["com.1password.1password", "com.bitwarden.desktop", "com.apple.Passwords"],
     },
-    keyboard_sounds: { profile: "topre", volume: 0.55, include_mouse_clicks: false },
+    keyboard_sounds: {
+      profile: "nk_cream",
+      volume: 0.65,
+      include_mouse_clicks: false,
+      play_key_up: true,
+      custom_sound_path: null,
+      custom_spacebar_path: null,
+    },
     battery: { charge_limit_enabled: false, charge_limit_percent: 80, pause_for_calendar_trips: false, auto_discharge_enabled: false },
     window_manager: { gap_px: 8, show_snap_preview: true, scrolling_default_width_pct: 50 },
     input: {
@@ -442,14 +449,27 @@ export const api = {
 
   listSwitchProfiles: () =>
     call<SwitchProfile[]>("list_switch_profiles", undefined, () => [
-      { id: "topre", name: "Topre (HHKB)", feel: "Thocky Tactile", description: "Deep electrostatic-capacitive thock.", click_hz: 420, body_hz: 165, decay_ms: 48, clickiness: 0.22 },
-      { id: "mx_blue", name: "Cherry MX Blue", feel: "Clicky", description: "Crisp high-frequency click jacket snap.", click_hz: 2600, body_hz: 320, decay_ms: 36, clickiness: 0.85 },
-      { id: "mx_brown", name: "Cherry MX Brown", feel: "Tactile", description: "Gentle tactile bump with balanced resonance.", click_hz: 1100, body_hz: 240, decay_ms: 40, clickiness: 0.38 },
-      { id: "mx_red", name: "Cherry MX Red", feel: "Linear", description: "Smooth linear travel with clean clack.", click_hz: 820, body_hz: 210, decay_ms: 34, clickiness: 0.25 },
-      { id: "model_f", name: "IBM Model F", feel: "Buckling Spring", description: "Iconic metallic ping and crisp spring actuation.", click_hz: 3200, body_hz: 480, decay_ms: 62, clickiness: 0.95 },
+      { id: "nk_cream", name: "NovelKeys Cream", feel: "Creamy Linear", description: "Studio-recorded POM linear switch with warm, creamy marbly bottom-out.", supports_key_up: true, is_custom: false },
+      { id: "holy_panda", name: "Drop Holy Panda", feel: "Thocky Tactile", description: "Iconic rounded tactile bump with deep, resonant studio thock.", supports_key_up: true, is_custom: false },
+      { id: "alpaca", name: "Durock Alpaca", feel: "Smooth Linear", description: "Buttery smooth JWK linear with clean low-mid housing acoustic.", supports_key_up: true, is_custom: false },
+      { id: "ink_black", name: "Gateron Ink Black", feel: "Deep Linear", description: "Heavy darkened linear with muted, deep studio thock.", supports_key_up: true, is_custom: false },
+      { id: "topre", name: "Topre (HHKB)", feel: "Electro-Capacitive", description: "Classic rubber-dome capacitive thock with soft cushioned return.", supports_key_up: true, is_custom: false },
+      { id: "tealios", name: "Turquoise Tealios", feel: "Crisp Linear", description: "Bright, crisp high-clarity polycarbonate clack.", supports_key_up: true, is_custom: false },
+      { id: "box_navy", name: "Kailh Box Navy", feel: "Thick Clicky", description: "Heavy click-bar switch with unmistakable crisp dual actuation.", supports_key_up: true, is_custom: false },
+      { id: "model_f", name: "IBM Buckling Spring", feel: "Buckling Spring", description: "Authentic vintage metallic spring snap and resonance.", supports_key_up: true, is_custom: false },
+      { id: "custom", name: "Custom Sound", feel: "User Audio", description: "Your own imported WAV, MP3, OGG, or FLAC key & spacebar audio files.", supports_key_up: false, is_custom: true },
     ]),
   previewKeystroke: (profileId: string, volume: number, isSpacebar: boolean) =>
     call<void>("preview_keystroke", { profileId, volume, isSpacebar }, () => undefined),
+  importCustomKeySound: (srcPath: string, isSpacebar: boolean) =>
+    call<SuperiorMacConfig>("import_custom_key_sound", { srcPath, isSpacebar }, () => {
+      previewState.config.keyboard_sounds.profile = "custom";
+      if (isSpacebar) previewState.config.keyboard_sounds.custom_spacebar_path = srcPath;
+      else previewState.config.keyboard_sounds.custom_sound_path = srcPath;
+      return savePreviewConfig({ ...previewState.config });
+    }),
+  pickFileDialog: (prompt: string, extensions: string[] = [], directory = false) =>
+    call<string | null>("pick_file_dialog", { prompt, extensions, directory }, () => null),
   previewFocusSound: (kind: string, volume: number) =>
     call<void>("preview_focus_sound", { kind, volume }, () => undefined),
 

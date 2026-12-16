@@ -451,8 +451,55 @@ pub fn list_switch_profiles() -> Vec<SwitchProfile> {
 }
 
 #[tauri::command]
-pub fn preview_keystroke(profile_id: String, volume: f32, is_spacebar: bool) {
-    sm_modules::keyboard_sounds::play_keystroke_preview(&profile_id, volume, is_spacebar);
+pub fn preview_keystroke(
+    state: State<'_, AppState>,
+    profile_id: String,
+    volume: f32,
+    is_spacebar: bool,
+) {
+    let cfg = state.engine.get_config();
+    sm_modules::keyboard_sounds::play_keystroke_preview(
+        &profile_id,
+        volume,
+        is_spacebar,
+        cfg.keyboard_sounds.custom_sound_path,
+        cfg.keyboard_sounds.custom_spacebar_path,
+    );
+}
+
+#[tauri::command]
+pub async fn import_custom_key_sound(
+    state: State<'_, AppState>,
+    src_path: String,
+    is_spacebar: bool,
+) -> Result<SuperiorMacConfig, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || {
+        let saved_path =
+            sm_modules::keyboard_sounds::import_custom_sound(Path::new(&src_path), is_spacebar)
+                .map_err(err_str)?;
+        let mut cfg = engine.get_config();
+        cfg.keyboard_sounds.profile = "custom".to_string();
+        if is_spacebar {
+            cfg.keyboard_sounds.custom_spacebar_path = Some(saved_path);
+        } else {
+            cfg.keyboard_sounds.custom_sound_path = Some(saved_path);
+        }
+        engine.update_config(cfg).map_err(err_str)
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn pick_file_dialog(
+    prompt: String,
+    extensions: Vec<String>,
+    directory: bool,
+) -> Result<Option<String>, String> {
+    run_blocking(move || {
+        sm_macos::system::pick_file_dialog(&prompt, &extensions, directory).map_err(err_str)
+    })
+    .await?
 }
 
 #[tauri::command]

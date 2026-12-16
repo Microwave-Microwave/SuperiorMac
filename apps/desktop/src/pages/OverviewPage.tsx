@@ -1,6 +1,7 @@
 import React, { useState } from "react";
+import { Pause, Play, SkipForward } from "lucide-react";
 import { api } from "../api";
-import { MacMeterRing, MacSegmented, MacSwitch, NotchHubPill } from "../components/MacControls";
+import { MacMeterRing, MacSegmented, MacSwitch } from "../components/MacControls";
 import { MacToolIcon } from "../components/ToolIcons";
 import type { BatteryStatus, ModuleStatus, NotchHubSnapshot, SystemSnapshot } from "../types";
 
@@ -156,9 +157,109 @@ export function OverviewPage({
     },
   ];
 
+  const notchEnabled = modules.find((m) => m.id === "notch_hub")?.enabled ?? true;
+  const np = notchHub?.now_playing ?? null;
+
   return (
     <div className="mac-page-max">
-      <NotchHubPill hub={notchHub} onRefresh={onRefresh} onToast={onToast} />
+      {/* Live Floating Notch & Now Playing Status Strip */}
+      <div
+        className="mac-card"
+        style={{
+          padding: "10px 14px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+          {np?.artwork_data_url ? (
+            <img
+              src={np.artwork_data_url}
+              alt=""
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 8,
+                objectFit: "cover",
+                flexShrink: 0,
+                boxShadow: "0 2px 8px rgba(0,0,0,0.16)",
+              }}
+            />
+          ) : (
+            <MacToolIcon id="notch_hub" size={34} />
+          )}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+              <span
+                style={{
+                  fontSize: 13,
+                  fontWeight: 620,
+                  color: "var(--mac-text)",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {np ? np.title : "Floating Notch Hub"}
+              </span>
+              <span className={`mac-badge ${notchEnabled ? "green" : ""}`}>
+                {notchEnabled ? "Live at Screen Top" : "Hidden"}
+              </span>
+            </div>
+            <div
+              style={{
+                fontSize: 11.5,
+                color: "var(--mac-text-secondary)",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {np
+                ? `${np.app}${np.artist ? ` · ${np.artist}` : ""} · ${np.is_playing ? "Playing" : "Paused"}`
+                : "Hover your MacBook’s physical notch from any app to expand media, timers & quick notes."}
+            </div>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+          {np && (
+            <>
+              <button
+                type="button"
+                className="mac-btn subtle"
+                onClick={async () => {
+                  await api.mediaControl("play_pause");
+                  setTimeout(onRefresh, 250);
+                }}
+              >
+                {np.is_playing ? <Pause size={12} /> : <Play size={12} />}
+                {np.is_playing ? "Pause" : "Play"}
+              </button>
+              <button
+                type="button"
+                className="mac-btn subtle"
+                aria-label="Next track"
+                onClick={async () => {
+                  await api.mediaControl("next");
+                  setTimeout(onRefresh, 250);
+                }}
+              >
+                <SkipForward size={12} />
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="mac-btn"
+            onClick={() => onNavigate("productivity", "notch_hub")}
+          >
+            Notch Settings
+          </button>
+        </div>
+      </div>
 
       <div className="mac-grid-4">
         <MacMeterRing
@@ -223,8 +324,13 @@ export function OverviewPage({
       </div>
 
       <div className="mac-row-header" style={{ marginTop: 6 }}>
-        <div className="mac-section-header" style={{ margin: 0 }}>
-          Modular Toolkit — Full 30-Tool Catalogue ({enabledCount}/{modules.length} Enabled · Persisted in config.toml)
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div className="mac-section-header" style={{ margin: 0 }}>
+            Modular Toolkit
+          </div>
+          <span className="mac-badge blue tabular">
+            {enabledCount} / {modules.length} Active
+          </span>
         </div>
         <MacSegmented
           value={statusFilter}

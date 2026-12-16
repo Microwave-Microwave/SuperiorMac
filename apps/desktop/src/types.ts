@@ -38,6 +38,9 @@ export interface SuperiorMacConfig {
     profile: string;
     volume: number;
     include_mouse_clicks: boolean;
+    play_key_up: boolean;
+    custom_sound_path: string | null;
+    custom_spacebar_path: string | null;
   };
   battery: {
     charge_limit_enabled: boolean;
@@ -267,10 +270,8 @@ export interface SwitchProfile {
   name: string;
   feel: string;
   description: string;
-  click_hz: number;
-  body_hz: number;
-  decay_ms: number;
-  clickiness: number;
+  supports_key_up: boolean;
+  is_custom: boolean;
 }
 
 export interface CleanupCategory {

@@ -411,6 +411,8 @@ pub fn run() {
             commands::reveal_file,
             commands::list_switch_profiles,
             commands::preview_keystroke,
+            commands::import_custom_key_sound,
+            commands::pick_file_dialog,
             commands::preview_focus_sound,
             commands::set_focus_sound,
             commands::get_focus_sound,

@@ -146,6 +146,8 @@ export function SystemPowerAiPage({
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <input
+              id="battery-charge-limit"
+              name="battery-charge-limit"
               type="range"
               className="mac-slider"
               style={{ width: 140 }}
@@ -248,6 +250,8 @@ export function SystemPowerAiPage({
             <div className="mac-row">
               <div className="mac-row-label">Extra Shade ({dimming}%)</div>
               <input
+                id="display-extra-shade"
+                name="display-extra-shade"
                 type="range"
                 className="mac-slider"
                 min={0}
@@ -269,6 +273,8 @@ export function SystemPowerAiPage({
               <div className="mac-row-label">Output Volume ({volume?.output_volume ?? 50}%)</div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <input
+                  id="audio-output-volume"
+                  name="audio-output-volume"
                   type="range"
                   className="mac-slider"
                   min={0}
@@ -314,11 +320,12 @@ export function SystemPowerAiPage({
                   {activeSound ? `Playing ${activeSound.replace("_", " ")} continuously` : "Click to start continuous ambient audio."}
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 5 }}>
+              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
                 {[
                   ["brown_noise", "Brown"],
                   ["pink_noise", "Pink"],
                   ["rain", "Rain"],
+                  ["fireplace", "Fireplace"],
                 ].map(([id, label]) => {
                   const playing = activeSound === id;
                   return (
@@ -331,7 +338,7 @@ export function SystemPowerAiPage({
                           ? await api.setFocusSound("none", 0)
                           : await api.setFocusSound(id, 0.35);
                         setActiveSound(next);
-                        onToast(next ? `Playing continuous ${label} noise` : "Stopped focus sound");
+                        onToast(next ? `Playing stereo ${label} soundscape` : "Stopped focus sound");
                       }}
                     >
                       {playing ? `Stop ${label}` : label}
@@ -400,6 +407,8 @@ export function SystemPowerAiPage({
                       </span>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <input
+                          id={`app-vol-${app.app_name}`}
+                          name={`app-vol-${app.app_name}`}
                           type="range"
                           className="mac-slider"
                           style={{ width: 110 }}
@@ -523,6 +532,8 @@ export function SystemPowerAiPage({
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <input
+              id="auto-quit-app-name"
+              name="auto-quit-app-name"
               className="mac-input"
               style={{ width: 150 }}
               placeholder="Add app (e.g. Preview)"
@@ -646,7 +657,7 @@ export function SystemPowerAiPage({
 
       <div className="mac-row-header">
         <div className="mac-section-header" style={{ margin: 0 }}>
-          AI Usage Center (100% Local Offline Scan · Zero Credentials Touched by Default)
+          AI Usage Center
         </div>
         <button
           type="button"

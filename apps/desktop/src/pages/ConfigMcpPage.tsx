@@ -48,6 +48,8 @@ export function ConfigMcpPage({
           <FileCode2 size={14} /> Dotfiles-friendly TOML configuration shared by the Desktop UI, CLI, and MCP server.
         </div>
         <textarea
+          id="config-toml-editor"
+          name="config-toml-editor"
           className="mac-textarea mono"
           rows={15}
           spellCheck={false}

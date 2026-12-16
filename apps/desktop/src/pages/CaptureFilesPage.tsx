@@ -3,6 +3,7 @@ import {
   Camera,
   Copy,
   FileOutput,
+  FolderOpen,
   HardDrive,
   Pipette,
   RefreshCw,
@@ -125,11 +126,23 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
             <div style={{ fontSize: 12, fontWeight: 600 }}>On-Device Apple Vision OCR (100% Offline)</div>
             <div style={{ display: "flex", gap: 6 }}>
               <input
+                id="ocr-image-path"
+                name="ocr-image-path"
                 className="mac-input"
                 placeholder="Path to PNG/JPG image..."
                 value={ocrPath}
                 onChange={(e) => setOcrPath(e.target.value)}
               />
+              <button
+                type="button"
+                className="mac-btn"
+                onClick={async () => {
+                  const picked = await api.pickFileDialog("Choose image for OCR", ["png", "jpg", "jpeg", "webp", "tiff", "heic"], false);
+                  if (picked) setOcrPath(picked);
+                }}
+              >
+                <FolderOpen size={12} /> Browse
+              </button>
               <button
                 type="button"
                 className="mac-btn primary"
@@ -154,6 +167,8 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
             </div>
             {ocrOutput && (
               <textarea
+                id="ocr-output-text"
+                name="ocr-output-text"
                 className="mac-textarea mono"
                 rows={3}
                 value={ocrOutput}
@@ -217,49 +232,57 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
       <div className="mac-card mac-card-pad" data-module-anchor="screen_tools">
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-              <input
-                type="color"
-                value={fgColor.length === 7 ? fgColor : "#007aff"}
-                onChange={(e) => setFgColor(e.target.value.toUpperCase())}
-                style={{ width: 42, height: 34, border: "none", borderRadius: 8, cursor: "pointer", background: "transparent" }}
-              />
-              <input className="mac-input mono" value={fgColor} onChange={(e) => setFgColor(e.target.value)} style={{ width: 110 }} />
-              <span style={{ fontSize: 12, color: "var(--mac-text-tertiary)" }}>on</span>
-              <input
-                type="color"
-                value={bgColor.length === 7 ? bgColor : "#ffffff"}
-                onChange={(e) => setBgColor(e.target.value.toUpperCase())}
-                style={{ width: 42, height: 34, border: "none", borderRadius: 8, cursor: "pointer", background: "transparent" }}
-              />
-              <input className="mac-input mono" value={bgColor} onChange={(e) => setBgColor(e.target.value)} style={{ width: 110 }} />
-              <button
-                type="button"
-                className="mac-btn primary"
-                onClick={async () => {
-                  try {
-                    const hex = await api.pickScreenColorNative();
-                    setFgColor(hex);
-                    await api.copyText(hex);
-                    onToast(`Sampled ${hex} & copied`);
-                  } catch (e) {
-                    onToast(String(e));
-                  }
-                }}
-              >
-                <Pipette size={12} /> Eyedropper
-              </button>
-              <button
-                type="button"
-                className="mac-btn"
-                onClick={async () => {
-                  const saved = await api.saveColor(fgColor);
-                  setSavedColors([saved, ...savedColors]);
-                  onToast(`Saved ${saved.hex}`);
-                }}
-              >
-                Save
-              </button>
+            <div style={{ display: "flex", gap: 6, alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <input
+                  id="color-fg-picker"
+                  name="color-fg-picker"
+                  type="color"
+                  value={fgColor.length === 7 ? fgColor : "#007aff"}
+                  onChange={(e) => setFgColor(e.target.value.toUpperCase())}
+                  style={{ width: 30, height: 30, border: "none", padding: 0, borderRadius: 7, cursor: "pointer", background: "transparent" }}
+                />
+                <input id="color-fg-hex" name="color-fg-hex" className="mac-input mono" value={fgColor} onChange={(e) => setFgColor(e.target.value)} style={{ width: 82, padding: "5px 7px" }} />
+                <span style={{ fontSize: 11.5, color: "var(--mac-text-tertiary)" }}>on</span>
+                <input
+                  id="color-bg-picker"
+                  name="color-bg-picker"
+                  type="color"
+                  value={bgColor.length === 7 ? bgColor : "#ffffff"}
+                  onChange={(e) => setBgColor(e.target.value.toUpperCase())}
+                  style={{ width: 30, height: 30, border: "none", padding: 0, borderRadius: 7, cursor: "pointer", background: "transparent" }}
+                />
+                <input id="color-bg-hex" name="color-bg-hex" className="mac-input mono" value={bgColor} onChange={(e) => setBgColor(e.target.value)} style={{ width: 82, padding: "5px 7px" }} />
+              </div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="mac-btn primary"
+                  onClick={async () => {
+                    try {
+                      const hex = await api.pickScreenColorNative();
+                      setFgColor(hex);
+                      await api.copyText(hex);
+                      onToast(`Sampled ${hex} & copied`);
+                    } catch (e) {
+                      onToast(String(e));
+                    }
+                  }}
+                >
+                  <Pipette size={12} /> Pick
+                </button>
+                <button
+                  type="button"
+                  className="mac-btn"
+                  onClick={async () => {
+                    const saved = await api.saveColor(fgColor);
+                    setSavedColors([saved, ...savedColors]);
+                    onToast(`Saved ${saved.hex}`);
+                  }}
+                >
+                  Save
+                </button>
+              </div>
             </div>
 
             {parsedColor && (
@@ -328,23 +351,77 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
                 </span>
               </div>
             )}
+            {savedColors.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", paddingTop: 4 }}>
+                <span style={{ fontSize: 11, color: "var(--mac-text-tertiary)" }}>Saved:</span>
+                {savedColors.slice(0, 12).map((sc) => (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    title={`${sc.hex} — Click to load & copy`}
+                    onClick={async () => {
+                      setFgColor(sc.hex);
+                      await api.copyText(sc.hex);
+                      onToast(`Loaded & copied ${sc.hex}`);
+                    }}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "3px 7px",
+                      borderRadius: 999,
+                      border: "1px solid var(--mac-border)",
+                      background: "var(--mac-recessed)",
+                      color: "var(--mac-text)",
+                      fontSize: 10.5,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 11,
+                        height: 11,
+                        borderRadius: "50%",
+                        background: sc.hex,
+                        border: "0.5px solid rgba(0,0,0,0.2)",
+                      }}
+                    />
+                    <span className="mono">{sc.hex}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      <div className="mac-section-header">File Converter & Compression (Rust image / zstd / zip + VideoToolbox ffmpeg)</div>
+      <div className="mac-section-header">File Converter & Compression</div>
       <div className="mac-card" data-module-anchor="file_converter">
         <div className="mac-row">
           <input
+            id="converter-input-path"
+            name="converter-input-path"
             className="mac-input"
-            placeholder="Input file path (e.g. ~/Desktop/photo.png or clip.mov)"
+            placeholder="Input file path (or click Browse)..."
             value={convInput}
             onChange={(e) => setConvInput(e.target.value)}
             style={{ flex: 1 }}
           />
+          <button
+            type="button"
+            className="mac-btn"
+            onClick={async () => {
+              const picked = await api.pickFileDialog("Choose file to convert", [], false);
+              if (picked) setConvInput(picked);
+            }}
+          >
+            <FolderOpen size={12} /> Browse
+          </button>
           <select
+            id="converter-target-format"
+            name="converter-target-format"
             className="mac-input"
-            style={{ width: 120 }}
+            style={{ width: 105 }}
             value={convFormat}
             onChange={(e) => setConvFormat(e.target.value)}
           >
@@ -465,12 +542,24 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
 
         <div className="mac-row" style={{ borderTop: "1px solid var(--mac-border)" }}>
           <input
+            id="duplicate-finder-folder"
+            name="duplicate-finder-folder"
             className="mac-input"
-            placeholder="Scan any folder for exact BLAKE3 duplicates (e.g. ~/Downloads)"
+            placeholder="Scan any folder for exact BLAKE3 duplicates (or click Browse)..."
             value={dupFolder}
             onChange={(e) => setDupFolder(e.target.value)}
             style={{ flex: 1 }}
           />
+          <button
+            type="button"
+            className="mac-btn"
+            onClick={async () => {
+              const picked = await api.pickFileDialog("Choose folder to scan for duplicates", [], true);
+              if (picked) setDupFolder(picked);
+            }}
+          >
+            <FolderOpen size={12} /> Browse
+          </button>
           <button
             type="button"
             className="mac-btn"

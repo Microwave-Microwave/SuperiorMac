@@ -6,6 +6,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Upload,
   Volume2,
   X,
 } from "lucide-react";
@@ -55,10 +56,33 @@ export function WindowsInputPage({
   const [cheatQuery, setCheatQuery] = useState("");
   const [tapActive, setTapActive] = useState(false);
   const [mtActive, setMtActive] = useState(false);
+  const [sandboxText, setSandboxText] = useState("");
 
-  const selectedSwitch = config?.keyboard_sounds.profile ?? "topre";
-  const volume = config?.keyboard_sounds.volume ?? 0.55;
+  const selectedSwitch = config?.keyboard_sounds.profile ?? "nk_cream";
+  const volume = config?.keyboard_sounds.volume ?? 0.65;
+  const playKeyUp = config?.keyboard_sounds.play_key_up ?? true;
+  const customKeyPath = config?.keyboard_sounds.custom_sound_path ?? null;
+  const customSpacePath = config?.keyboard_sounds.custom_spacebar_path ?? null;
   const spotlightRadius = config?.input.cursor_spotlight_radius ?? 140;
+  const activeSwitchObj = switches.find((s) => s.id === selectedSwitch);
+
+  const handleImportCustomSound = async (isSpacebar: boolean) => {
+    try {
+      const picked = await api.pickFileDialog(
+        isSpacebar
+          ? "Choose a custom Spacebar audio file (.wav, .mp3, .ogg, .flac)"
+          : "Choose a custom Keystroke audio file (.wav, .mp3, .ogg, .flac)",
+        ["wav", "mp3", "ogg", "flac"],
+        false
+      );
+      if (!picked) return;
+      const updated = await api.importCustomKeySound(picked, isSpacebar);
+      onUpdateConfig(() => updated, `Imported custom ${isSpacebar ? "spacebar" : "key"} sound`);
+      api.previewKeystroke("custom", volume, isSpacebar);
+    } catch (e) {
+      onToast(String(e));
+    }
+  };
 
   const refreshWindows = async () => {
     try {
@@ -101,6 +125,8 @@ export function WindowsInputPage({
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <select
+            id="window-snap-target-app"
+            name="window-snap-target-app"
             className="mac-input"
             style={{ width: 190, height: 29, padding: "0 8px" }}
             value={targetApp}
@@ -285,6 +311,8 @@ export function WindowsInputPage({
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <input
+                id="cursor-spotlight-radius"
+                name="cursor-spotlight-radius"
                 type="range"
                 className="mac-slider"
                 style={{ width: 82 }}
@@ -424,12 +452,16 @@ export function WindowsInputPage({
 
         <div className="mac-row" data-module-anchor="keyboard_sounds">
           <div>
-            <div className="mac-row-label">Switch Acoustic Volume (Persisted)</div>
-            <div className="mac-row-sub">Pure-Rust DSP synthesis via rodio — zero copyrighted audio assets.</div>
+            <div className="mac-row-label">Studio Switch Acoustics & Volume</div>
+            <div className="mac-row-sub">
+              Real MIT-licensed studio recordings (down, up, spacebar, enter, backspace) + custom audio upload.
+            </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, width: 220 }}>
             <Volume2 size={14} color="var(--mac-text-secondary)" />
             <input
+              id="keyboard-sound-volume"
+              name="keyboard-sound-volume"
               type="range"
               className="mac-slider"
               style={{ flex: 1 }}
@@ -447,6 +479,70 @@ export function WindowsInputPage({
             />
             <span className="tabular" style={{ width: 34, fontSize: 11.5 }}>{Math.round(volume * 100)}%</span>
           </div>
+        </div>
+
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">Key-Up Release Sound</div>
+            <div className="mac-row-sub">Play subtle physical key-return acoustics when releasing keys.</div>
+          </div>
+          <MacSwitch
+            checked={playKeyUp}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, keyboard_sounds: { ...c.keyboard_sounds, play_key_up: v } }),
+                `Key-up release sound ${v ? "on" : "off"}`
+              )
+            }
+          />
+        </div>
+
+        <div className="mac-row">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="mac-row-label">Custom Keystroke Audio (.wav, .mp3, .ogg, .flac)</div>
+            <div className="mac-row-sub" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {customKeyPath
+                ? `Key: ${customKeyPath.split("/").pop()}${customSpacePath ? ` · Space: ${customSpacePath.split("/").pop()}` : ""}`
+                : "Upload your own switch recording to replace built-in packs."}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button
+              type="button"
+              className="mac-btn"
+              onClick={() => handleImportCustomSound(false)}
+            >
+              <Upload size={12} /> Upload Key
+            </button>
+            <button
+              type="button"
+              className="mac-btn subtle"
+              onClick={() => handleImportCustomSound(true)}
+            >
+              <Upload size={12} /> Spacebar
+            </button>
+          </div>
+        </div>
+
+        <div className="mac-row" style={{ background: "var(--mac-recessed)" }}>
+          <input
+            id="keyboard-sound-sandbox"
+            name="keyboard-sound-sandbox"
+            className="mac-input"
+            placeholder={`Type here to audition ${activeSwitchObj?.name ?? "NovelKeys Cream"} live...`}
+            value={sandboxText}
+            onChange={(e) => setSandboxText(e.target.value)}
+            onKeyDown={(e) => {
+              if (!e.repeat) {
+                api.previewKeystroke(selectedSwitch, volume, e.code === "Space");
+              }
+            }}
+          />
+          {sandboxText && (
+            <button type="button" className="mac-btn subtle" onClick={() => setSandboxText("")}>
+              Clear
+            </button>
+          )}
         </div>
 
         <div className="mac-card-pad">
@@ -473,7 +569,7 @@ export function WindowsInputPage({
                 >
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
                     <span style={{ fontWeight: 600, fontSize: 12.5 }}>{sw.name}</span>
-                    <span className="mac-badge">{sw.feel}</span>
+                    <span className={`mac-badge ${active ? "blue" : ""}`}>{sw.feel}</span>
                   </div>
                   <div style={{ fontSize: 11, color: "var(--mac-text-secondary)", marginTop: 4 }}>{sw.description}</div>
                   <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
@@ -513,6 +609,8 @@ export function WindowsInputPage({
       <div className="mac-card" data-module-anchor="shortcut_cheatsheet">
         <div className="mac-row">
           <input
+            id="shortcut-cheatsheet-filter"
+            name="shortcut-cheatsheet-filter"
             className="mac-input"
             placeholder="Filter shortcuts by action or category..."
             value={cheatQuery}

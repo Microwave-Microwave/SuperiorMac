@@ -25,6 +25,16 @@ export function FloatingCommandBarApp() {
 
   useEffect(() => {
     inputRef.current?.focus();
+    api.getConfig().then((cfg) => {
+      const mode = cfg.general.theme;
+      const resolved =
+        mode === "dark" || mode === "light"
+          ? mode
+          : window.matchMedia?.("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light";
+      document.documentElement.setAttribute("data-theme", resolved);
+    }).catch(() => {});
     const unlistenPromise = listen("command_bar:focus", () => {
       setQuery("");
       setSelected(0);
@@ -84,21 +94,20 @@ export function FloatingCommandBarApp() {
 
   return (
     <div style={{ width: "100vw", height: "100vh", padding: 10, background: "transparent" }}>
-      <div
-        className="mac-command-bar"
-        style={{ width: "100%", maxWidth: "100%", background: "rgba(30, 30, 34, 0.94)", color: "#f5f5f7" }}
-      >
+      <div className="mac-command-bar" style={{ width: "100%", maxWidth: "100%" }}>
         <div
           style={{
             display: "flex",
             alignItems: "center",
             gap: 10,
             padding: "13px 16px",
-            borderBottom: "1px solid rgba(255,255,255,0.1)",
+            borderBottom: "1px solid var(--mac-border)",
           }}
         >
-          <Search size={17} color="#8e8e93" />
+          <Search size={17} color="var(--mac-text-tertiary)" />
           <input
+            id="floating-command-bar-input"
+            name="floating-command-bar-input"
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -116,12 +125,12 @@ export function FloatingCommandBarApp() {
                 execute(results[selected]);
               }
             }}
-            placeholder="SuperiorMac Command Bar — apps, actions, math, clipboard..."
+            placeholder="Search apps, actions, math, snippets, clipboard..."
             style={{
               flex: 1,
               border: "none",
               background: "transparent",
-              color: "#f5f5f7",
+              color: "var(--mac-text)",
               fontSize: 15,
               outline: "none",
               fontFamily: "inherit",
@@ -146,8 +155,8 @@ export function FloatingCommandBarApp() {
                 border: "none",
                 cursor: "pointer",
                 textAlign: "left",
-                background: idx === selected ? "#0a84ff" : "transparent",
-                color: "#f5f5f7",
+                background: idx === selected ? "var(--mac-blue)" : "transparent",
+                color: idx === selected ? "#ffffff" : "var(--mac-text)",
               }}
             >
               <span>{kindIcon(item.kind)}</span>
@@ -155,11 +164,11 @@ export function FloatingCommandBarApp() {
                 <div style={{ fontSize: 13, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                   {item.title}
                 </div>
-                <div style={{ fontSize: 11, opacity: 0.72, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                <div style={{ fontSize: 11, opacity: 0.78, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                   {item.subtitle}
                 </div>
               </div>
-              <span style={{ fontSize: 10, textTransform: "uppercase", opacity: 0.65 }}>{item.kind}</span>
+              <span style={{ fontSize: 10, textTransform: "uppercase", opacity: 0.7 }}>{item.kind}</span>
             </button>
           ))}
         </div>

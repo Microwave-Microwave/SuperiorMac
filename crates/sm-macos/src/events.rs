@@ -32,10 +32,12 @@ mod cg_ffi {
     pub const K_CG_HEAD_INSERT_EVENT_TAP: u32 = 0;
     pub const K_CG_EVENT_TAP_OPTION_DEFAULT: u32 = 0; // Active tap (allows modifying mouse scroll)
     pub const K_CG_EVENT_KEY_DOWN: u32 = 10;
+    pub const K_CG_EVENT_KEY_UP: u32 = 11;
     pub const K_CG_EVENT_SCROLL_WHEEL: u32 = 22;
     pub const K_CG_EVENT_OTHER_MOUSE_DOWN: u32 = 25;
     pub const K_CG_EVENT_OTHER_MOUSE_UP: u32 = 26;
     pub const K_CG_EVENT_TAP_DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
+    pub const K_CG_KEYBOARD_EVENT_AUTOREPEAT: u32 = 8;
     pub const K_CG_KEYBOARD_EVENT_KEYCODE: u32 = 9;
     pub const K_CG_SCROLL_WHEEL_EVENT_DELTA_AXIS1: u32 = 11;
     pub const K_CG_SCROLL_WHEEL_EVENT_IS_CONTINUOUS: u32 = 88;
@@ -242,7 +244,7 @@ pub struct EventTapFlags {
 
 struct TapContext {
     flags: EventTapFlags,
-    on_keydown: Box<dyn Fn(i64, Option<char>) + Send + Sync>,
+    on_key: Box<dyn Fn(i64, Option<char>, bool, bool) + Send + Sync>,
     #[cfg(target_os = "macos")]
     tap_port: std::sync::atomic::AtomicPtr<c_void>,
 }
@@ -266,25 +268,33 @@ extern "C" fn event_tap_callback(
         return event;
     }
 
-    if event_type == cg_ffi::K_CG_EVENT_KEY_DOWN {
+    if event_type == cg_ffi::K_CG_EVENT_KEY_DOWN || event_type == cg_ffi::K_CG_EVENT_KEY_UP {
         let kb = ctx.flags.keyboard_sounds.load(Ordering::Relaxed);
         let snip = ctx.flags.text_snippets.load(Ordering::Relaxed);
         if kb || snip {
+            let is_up = event_type == cg_ffi::K_CG_EVENT_KEY_UP;
+            let is_repeat = unsafe {
+                cg_ffi::CGEventGetIntegerValueField(event, cg_ffi::K_CG_KEYBOARD_EVENT_AUTOREPEAT)
+            } != 0;
             let keycode = unsafe {
                 cg_ffi::CGEventGetIntegerValueField(event, cg_ffi::K_CG_KEYBOARD_EVENT_KEYCODE)
             };
-            let flags = unsafe { cg_ffi::CGEventGetFlags(event) };
-            let has_meta = (flags
-                & (cg_ffi::K_CG_EVENT_FLAG_MASK_COMMAND
-                    | cg_ffi::K_CG_EVENT_FLAG_MASK_CONTROL
-                    | cg_ffi::K_CG_EVENT_FLAG_MASK_ALTERNATE))
-                != 0;
-            let ch = if has_meta {
+            let ch = if is_up {
                 None
             } else {
-                keycode_to_char(keycode, (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_SHIFT) != 0)
+                let flags = unsafe { cg_ffi::CGEventGetFlags(event) };
+                let has_meta = (flags
+                    & (cg_ffi::K_CG_EVENT_FLAG_MASK_COMMAND
+                        | cg_ffi::K_CG_EVENT_FLAG_MASK_CONTROL
+                        | cg_ffi::K_CG_EVENT_FLAG_MASK_ALTERNATE))
+                    != 0;
+                if has_meta {
+                    None
+                } else {
+                    keycode_to_char(keycode, (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_SHIFT) != 0)
+                }
             };
-            (ctx.on_keydown)(keycode, ch);
+            (ctx.on_key)(keycode, ch, is_up, is_repeat);
         }
     } else if event_type == cg_ffi::K_CG_EVENT_SCROLL_WHEEL {
         // Only touch stepped (non-continuous) external mouse scroll wheels; keep Apple Trackpad native!
@@ -331,11 +341,11 @@ extern "C" fn event_tap_callback(
     event
 }
 
-/// Spawns a unified macOS `CGEventTap` powering Global Keyboard Sounds, Text Snippet Auto-Expansion,
-/// and External Mouse Smooth/Reverse Scrolling.
-pub fn spawn_global_event_tap<F>(flags: EventTapFlags, on_keydown: F) -> bool
+/// Spawns a unified macOS `CGEventTap` powering Global Keyboard Sounds (down + up),
+/// Text Snippet Auto-Expansion, and External Mouse Smooth/Reverse Scrolling.
+pub fn spawn_global_event_tap<F>(flags: EventTapFlags, on_key: F) -> bool
 where
-    F: Fn(i64, Option<char>) + Send + Sync + 'static,
+    F: Fn(i64, Option<char>, bool, bool) + Send + Sync + 'static,
 {
     #[cfg(target_os = "macos")]
     {
@@ -343,12 +353,13 @@ where
         std::thread::spawn(move || {
             let ctx = Box::new(TapContext {
                 flags,
-                on_keydown: Box::new(on_keydown),
+                on_key: Box::new(on_key),
                 tap_port: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()),
             });
             let ctx_ptr = Box::into_raw(ctx);
-            let mask: u64 =
-                (1u64 << cg_ffi::K_CG_EVENT_KEY_DOWN) | (1u64 << cg_ffi::K_CG_EVENT_SCROLL_WHEEL);
+            let mask: u64 = (1u64 << cg_ffi::K_CG_EVENT_KEY_DOWN)
+                | (1u64 << cg_ffi::K_CG_EVENT_KEY_UP)
+                | (1u64 << cg_ffi::K_CG_EVENT_SCROLL_WHEEL);
             let tap = unsafe {
                 cg_ffi::CGEventTapCreate(
                     cg_ffi::K_CG_SESSION_EVENT_TAP,
@@ -379,7 +390,7 @@ where
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (flags, on_keydown);
+        let _ = (flags, on_key);
         false
     }
 }

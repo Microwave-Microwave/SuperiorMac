@@ -287,12 +287,16 @@ export function ProductivityPage({
         <div className="mac-row">
           <div style={{ display: "flex", gap: 8, flex: 1 }}>
             <input
+              id="app-shortcut-name"
+              name="app-shortcut-name"
               className="mac-input"
               placeholder="App name (e.g. Safari, Slack, Xcode)"
               value={newAppName}
               onChange={(e) => setNewAppName(e.target.value)}
             />
             <input
+              id="app-shortcut-key"
+              name="app-shortcut-key"
               className="mac-input mono"
               style={{ width: 130 }}
               placeholder="⌥⌘S"
@@ -370,9 +374,11 @@ export function ProductivityPage({
       <div className="mac-card" data-module-anchor="text_snippets">
         <div className="mac-card-pad" style={{ borderBottom: "1px solid var(--mac-border)" }}>
           <div style={{ display: "grid", gridTemplateColumns: "120px 160px 1fr auto", gap: 8 }}>
-            <input className="mac-input mono" placeholder=";keyword" value={kw} onChange={(e) => setKw(e.target.value)} />
-            <input className="mac-input" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+            <input id="snippet-keyword" name="snippet-keyword" className="mac-input mono" placeholder=";keyword" value={kw} onChange={(e) => setKw(e.target.value)} />
+            <input id="snippet-title" name="snippet-title" className="mac-input" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
             <input
+              id="snippet-body"
+              name="snippet-body"
               className="mac-input"
               placeholder="Body e.g. Shipped on {{date}} ({{uuid}})"
               value={body}
@@ -441,11 +447,25 @@ export function ProductivityPage({
           <div className="mac-card" data-module-anchor="file_shelf">
             <div className="mac-row">
               <input
+                id="file-shelf-path"
+                name="file-shelf-path"
                 className="mac-input"
-                placeholder="Paste file path to park..."
+                placeholder="Paste path or click Browse..."
                 value={shelfPath}
                 onChange={(e) => setShelfPath(e.target.value)}
               />
+              <button
+                type="button"
+                className="mac-btn"
+                onClick={async () => {
+                  const picked = await api.pickFileDialog("Choose file to park on File Shelf", [], false);
+                  if (picked) {
+                    setShelfPath(picked);
+                  }
+                }}
+              >
+                <FolderOpen size={12} /> Browse
+              </button>
               <button
                 type="button"
                 className="mac-btn primary"
@@ -503,6 +523,8 @@ export function ProductivityPage({
           <div className="mac-card">
             <div className="mac-row">
               <input
+                id="quick-note-input"
+                name="quick-note-input"
                 className="mac-input"
                 placeholder="Add a quick note or to-do..."
                 value={noteInput}

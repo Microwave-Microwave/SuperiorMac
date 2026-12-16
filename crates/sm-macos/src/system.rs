@@ -166,3 +166,36 @@ pub fn command_exists(name: &str) -> bool {
         .map(|s| s.success())
         .unwrap_or(false)
 }
+
+/// Opens a native macOS Finder file or folder picker dialog and returns the selected POSIX path.
+pub fn pick_file_dialog(prompt: &str, extensions: &[String], directory: bool) -> Result<Option<String>> {
+    let safe_prompt = prompt.replace('"', "\\\"");
+    let script = if directory {
+        format!(
+            "try\nreturn POSIX path of (choose folder with prompt \"{}\")\non error number -128\nreturn \"\"\nend try",
+            safe_prompt
+        )
+    } else if extensions.is_empty() {
+        format!(
+            "try\nreturn POSIX path of (choose file with prompt \"{}\")\non error number -128\nreturn \"\"\nend try",
+            safe_prompt
+        )
+    } else {
+        let ext_list = extensions
+            .iter()
+            .map(|e| format!("\"{}\"", e.trim_start_matches('.').replace('"', "")))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "try\nreturn POSIX path of (choose file of type {{{}}} with prompt \"{}\")\non error number -128\nreturn \"\"\nend try",
+            ext_list, safe_prompt
+        )
+    };
+    let out = run_osascript(&script)?;
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(trimmed.to_string()))
+    }
+}

@@ -396,6 +396,8 @@ export function CommandBarModal({
         >
           <Search size={17} color="var(--mac-text-tertiary)" />
           <input
+            id="modal-command-bar-input"
+            name="modal-command-bar-input"
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}

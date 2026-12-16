@@ -353,14 +353,20 @@ pub struct KeyboardSoundsConfig {
     pub profile: String,
     pub volume: f32,
     pub include_mouse_clicks: bool,
+    pub play_key_up: bool,
+    pub custom_sound_path: Option<String>,
+    pub custom_spacebar_path: Option<String>,
 }
 
 impl Default for KeyboardSoundsConfig {
     fn default() -> Self {
         Self {
-            profile: "topre".to_string(),
-            volume: 0.55,
+            profile: "nk_cream".to_string(),
+            volume: 0.65,
             include_mouse_clicks: false,
+            play_key_up: true,
+            custom_sound_path: None,
+            custom_spacebar_path: None,
         }
     }
 }

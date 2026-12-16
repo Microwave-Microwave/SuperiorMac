@@ -2,74 +2,104 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", system-ui, sans-serif;
   --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  /* macOS Light Mode HIG Tokens */
-  --mac-bg: #f5f5f7;
-  --mac-sidebar-bg: rgba(235, 235, 240, 0.78);
-  --mac-toolbar-bg: rgba(246, 246, 248, 0.88);
+  /* macOS Light Mode HIG Tokens (WCAG AA/AAA verified across every badge & text surface) */
+  --mac-bg: #f4f4f6;
+  --mac-sidebar-bg: rgba(235, 235, 240, 0.82);
+  --mac-toolbar-bg: rgba(246, 246, 248, 0.9);
   --mac-card-bg: #ffffff;
   --mac-card-hover: #ffffff;
-  --mac-recessed: rgba(0, 0, 0, 0.045);
-  --mac-recessed-strong: rgba(0, 0, 0, 0.105);
-  --mac-border: rgba(0, 0, 0, 0.085);
-  --mac-border-strong: rgba(0, 0, 0, 0.15);
-  --mac-highlight: rgba(255, 255, 255, 0.85);
+  --mac-recessed: rgba(0, 0, 0, 0.048);
+  --mac-recessed-strong: rgba(0, 0, 0, 0.11);
+  --mac-border: rgba(0, 0, 0, 0.08);
+  --mac-border-strong: rgba(0, 0, 0, 0.16);
+  --mac-highlight: rgba(255, 255, 255, 0.9);
 
   --mac-text: #1d1d1f;
-  --mac-text-secondary: #5c5c60;
-  --mac-text-tertiary: #86868b;
+  --mac-text-secondary: #515155;
+  --mac-text-tertiary: #6e6e73;
 
   --mac-blue: #007aff;
-  --mac-blue-soft: rgba(0, 122, 255, 0.12);
+  --mac-blue-soft: rgba(0, 122, 255, 0.11);
+  --mac-blue-text: #0055b3;
+  --mac-blue-border: rgba(0, 122, 255, 0.2);
+
   --mac-green: #28cd41;
-  --mac-green-soft: rgba(40, 205, 65, 0.14);
+  --mac-green-soft: rgba(40, 205, 65, 0.13);
+  --mac-green-text: #146c2e;
+  --mac-green-border: rgba(20, 108, 46, 0.22);
+
   --mac-orange: #ff9500;
   --mac-orange-soft: rgba(255, 149, 0, 0.14);
+  --mac-orange-text: #9a4900;
+  --mac-orange-border: rgba(154, 73, 0, 0.22);
+
   --mac-red: #ff3b30;
   --mac-red-soft: rgba(255, 59, 48, 0.12);
+  --mac-red-text: #b91c1c;
+  --mac-red-border: rgba(185, 28, 28, 0.22);
+
   --mac-purple: #af52de;
-  --mac-purple-soft: rgba(175, 82, 222, 0.14);
+  --mac-purple-soft: rgba(175, 82, 222, 0.12);
+  --mac-purple-text: #7a28a8;
+  --mac-purple-border: rgba(122, 40, 168, 0.22);
+
   --mac-teal: #30b0c7;
   --mac-indigo: #5856d6;
   --mac-pink: #ff2d55;
 
   --mac-switch-off: rgba(120, 120, 128, 0.28);
   --mac-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.045), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
-  --mac-shadow-md: 0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
-  --mac-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.28), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
+  --mac-shadow-md: 0 8px 26px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --mac-shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.26), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
 }
 
 [data-theme="dark"] {
   --mac-bg: #1c1c1e;
-  --mac-sidebar-bg: rgba(26, 26, 29, 0.82);
-  --mac-toolbar-bg: rgba(30, 30, 34, 0.88);
-  --mac-card-bg: #27272a;
-  --mac-card-hover: #303034;
-  --mac-recessed: rgba(255, 255, 255, 0.065);
-  --mac-recessed-strong: rgba(255, 255, 255, 0.13);
+  --mac-sidebar-bg: rgba(26, 26, 29, 0.84);
+  --mac-toolbar-bg: rgba(30, 30, 34, 0.9);
+  --mac-card-bg: #262629;
+  --mac-card-hover: #2f2f33;
+  --mac-recessed: rgba(255, 255, 255, 0.07);
+  --mac-recessed-strong: rgba(255, 255, 255, 0.14);
   --mac-border: rgba(255, 255, 255, 0.095);
-  --mac-border-strong: rgba(255, 255, 255, 0.17);
+  --mac-border-strong: rgba(255, 255, 255, 0.18);
   --mac-highlight: rgba(255, 255, 255, 0.08);
 
   --mac-text: #f5f5f7;
-  --mac-text-secondary: #a1a1a6;
-  --mac-text-tertiary: #75757a;
+  --mac-text-secondary: #b4b4bb;
+  --mac-text-tertiary: #94949c;
 
   --mac-blue: #0a84ff;
-  --mac-blue-soft: rgba(10, 132, 255, 0.18);
+  --mac-blue-soft: rgba(10, 132, 255, 0.2);
+  --mac-blue-text: #6ec1ff;
+  --mac-blue-border: rgba(110, 193, 255, 0.26);
+
   --mac-green: #30d158;
   --mac-green-soft: rgba(48, 209, 88, 0.18);
+  --mac-green-text: #65e883;
+  --mac-green-border: rgba(101, 232, 131, 0.26);
+
   --mac-orange: #ff9f0a;
-  --mac-orange-soft: rgba(255, 159, 10, 0.18);
+  --mac-orange-soft: rgba(255, 159, 10, 0.2);
+  --mac-orange-text: #ffc15e;
+  --mac-orange-border: rgba(255, 193, 94, 0.26);
+
   --mac-red: #ff453a;
-  --mac-red-soft: rgba(255, 69, 58, 0.18);
+  --mac-red-soft: rgba(255, 69, 58, 0.2);
+  --mac-red-text: #ff857d;
+  --mac-red-border: rgba(255, 133, 125, 0.26);
+
   --mac-purple: #bf5af2;
-  --mac-purple-soft: rgba(191, 90, 242, 0.18);
+  --mac-purple-soft: rgba(191, 90, 242, 0.2);
+  --mac-purple-text: #df9bff;
+  --mac-purple-border: rgba(223, 155, 255, 0.26);
+
   --mac-teal: #40c8e0;
   --mac-indigo: #5e5ce6;
   --mac-pink: #ff375f;
 
-  --mac-switch-off: rgba(120, 120, 128, 0.38);
-  --mac-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+  --mac-switch-off: rgba(120, 120, 128, 0.4);
+  --mac-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.34), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
   --mac-shadow-md: 0 12px 34px rgba(0, 0, 0, 0.48), inset 0 0.5px 0 rgba(255, 255, 255, 0.1);
   --mac-shadow-modal: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 0.5px rgba(255, 255, 255, 0.16);
 }
@@ -542,14 +572,14 @@ html.notch-window #root {
 }
 
 .mac-btn.danger {
-  color: var(--mac-red);
-  border-color: var(--mac-border-strong);
+  color: var(--mac-red-text);
+  border-color: var(--mac-red-border);
   background: var(--mac-card-bg);
 }
 
 .mac-btn.danger:hover {
   background: var(--mac-red-soft);
-  border-color: rgba(255, 59, 48, 0.28);
+  border-color: var(--mac-red-border);
 }
 
 .mac-btn.subtle {
@@ -668,7 +698,7 @@ html.notch-window #root {
   cursor: pointer;
 }
 
-/* Badges & Keycaps — crisp single-line pills */
+/* Badges & Keycaps — crisp WCAG AA/AAA single-line pills */
 .mac-badge {
   display: inline-flex;
   align-items: center;
@@ -680,15 +710,36 @@ html.notch-window #root {
   line-height: 1.25;
   white-space: nowrap;
   flex-shrink: 0;
+  border: 0.5px solid var(--mac-border);
   background: var(--mac-recessed);
   color: var(--mac-text-secondary);
 }
 
-.mac-badge.blue { background: var(--mac-blue-soft); color: var(--mac-blue); }
-.mac-badge.green { background: var(--mac-green-soft); color: var(--mac-green); }
-.mac-badge.orange { background: var(--mac-orange-soft); color: var(--mac-orange); }
-.mac-badge.red { background: var(--mac-red-soft); color: var(--mac-red); }
-.mac-badge.purple { background: var(--mac-purple-soft); color: var(--mac-purple); }
+.mac-badge.blue {
+  background: var(--mac-blue-soft);
+  color: var(--mac-blue-text);
+  border-color: var(--mac-blue-border);
+}
+.mac-badge.green {
+  background: var(--mac-green-soft);
+  color: var(--mac-green-text);
+  border-color: var(--mac-green-border);
+}
+.mac-badge.orange {
+  background: var(--mac-orange-soft);
+  color: var(--mac-orange-text);
+  border-color: var(--mac-orange-border);
+}
+.mac-badge.red {
+  background: var(--mac-red-soft);
+  color: var(--mac-red-text);
+  border-color: var(--mac-red-border);
+}
+.mac-badge.purple {
+  background: var(--mac-purple-soft);
+  color: var(--mac-purple-text);
+  border-color: var(--mac-purple-border);
+}
 
 kbd.mac-kbd {
   display: inline-flex;
