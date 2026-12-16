@@ -16,6 +16,11 @@ fi
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 
+# 0. Apply a valid ad-hoc bundle signature so macOS does not report a broken
+#    linker-only signature ("code has no resources but signature indicates they must be present")
+/usr/bin/codesign --force --deep --sign - "${APP_BUNDLE}"
+/usr/bin/codesign --verify --deep --strict "${APP_BUNDLE}"
+
 # 1. Package .zip for in-app one-click auto-updater (ditto preserves macOS bundle structure)
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${OUT_DIR}/${ZIP_NAME}"
 
