@@ -5,7 +5,8 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_BUNDLE="${ROOT_DIR}/target/release/bundle/macos/SuperiorMac.app"
 OUT_DIR="${ROOT_DIR}/dist-release"
 ARCH="$(uname -m)"
-ASSET_NAME="SuperiorMac-macos-${ARCH}.zip"
+ZIP_NAME="SuperiorMac-macos-${ARCH}.zip"
+DMG_NAME="SuperiorMac-macos-${ARCH}.dmg"
 
 if [ ! -d "${APP_BUNDLE}" ]; then
   echo "Error: ${APP_BUNDLE} not found. Run 'cd apps/desktop && npx tauri build --bundles app' first." >&2
@@ -15,12 +16,24 @@ fi
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 
-# Use Apple's ditto so macOS bundle metadata, symlinks & permissions stay intact
-/usr/bin/ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${OUT_DIR}/${ASSET_NAME}"
+# 1. Package .zip for in-app one-click auto-updater (ditto preserves macOS bundle structure)
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${OUT_DIR}/${ZIP_NAME}"
+
+# 2. Package drag-to-Applications .dmg installer cleanly via hdiutil (fast & reliable locally + in CI)
+STAGE_DMG="$(mktemp -d)"
+trap 'rm -rf "${STAGE_DMG}"' EXIT
+/usr/bin/ditto "${APP_BUNDLE}" "${STAGE_DMG}/SuperiorMac.app"
+ln -s /Applications "${STAGE_DMG}/Applications"
+/usr/bin/hdiutil create \
+  -volname "SuperiorMac" \
+  -srcfolder "${STAGE_DMG}" \
+  -ov \
+  -format UDZO \
+  "${OUT_DIR}/${DMG_NAME}"
 
 (
   cd "${OUT_DIR}"
-  /usr/bin/shasum -a 256 "${ASSET_NAME}" > SHA256SUMS.txt
+  /usr/bin/shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt
 )
 
 echo "Packaged release artifacts in ${OUT_DIR}:"

@@ -37,7 +37,7 @@ jobs:
         working-directory: apps/desktop
         run: npx tauri build --bundles app
 
-      - name: Package macOS release archive & SHA256SUMS.txt
+      - name: Package macOS drag-to-Applications .dmg, updater .zip & SHA256SUMS.txt
         run: ./scripts/package-release.sh
 
       - name: Publish GitHub Release
@@ -45,5 +45,6 @@ jobs:
         with:
           generate_release_notes: true
           files: |
+            dist-release/SuperiorMac-macos-arm64.dmg
             dist-release/SuperiorMac-macos-arm64.zip
             dist-release/SHA256SUMS.txt
