@@ -4,13 +4,38 @@ Open-source macOS utility suite built with Rust and Tauri.
 
 ## Install
 
+**Recommended (1 command, opens immediately with no Gatekeeper prompt):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/install.sh | bash
+```
+
+Downloads the latest release, verifies `SHA256SUMS.txt`, installs to `/Applications/SuperiorMac.app`, and launches it. Subsequent updates happen inside the app via GitHub Releases.
+
+<details>
+<summary>Or install manually via .dmg (requires approving unsigned build)</summary>
+
 Download `SuperiorMac-macos-arm64.dmg` from [Releases](https://github.com/Microwave-Microwave/SuperiorMac/releases/latest):
 
 <p align="center">
-  <img src="docs/install.gif" alt="Download DMG, drag SuperiorMac to Applications, right-click and Open" width="760" />
+  <img src="docs/install.gif" alt="Download DMG, drag SuperiorMac to Applications, open" width="760" />
 </p>
 
-Unsigned builds also open via `xattr -dr com.apple.quarantine /Applications/SuperiorMac.app`. In-app updates pull from GitHub Releases and verify against `SHA256SUMS.txt`.
+On macOS Sequoia+, approve the unsigned build in **System Settings → Privacy & Security → Open Anyway**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/SuperiorMac.app
+```
+
+</details>
+
+**Uninstall:** Drag `SuperiorMac.app` to Trash, or run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Microwave-Microwave/SuperiorMac/main/install.sh | bash -s -- --uninstall
+```
+
+*(Pass `--purge` instead of `--uninstall` to also remove local settings and caches.)*
 
 ## Tools (30)
 
