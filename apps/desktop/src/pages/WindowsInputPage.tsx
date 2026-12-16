@@ -53,9 +53,12 @@ export function WindowsInputPage({
   const [hyperKey, setHyperKey] = useState(false);
   const [cheatsheet, setCheatsheet] = useState<ShortcutCheatItem[]>([]);
   const [cheatQuery, setCheatQuery] = useState("");
+  const [tapActive, setTapActive] = useState(false);
+  const [mtActive, setMtActive] = useState(false);
 
   const selectedSwitch = config?.keyboard_sounds.profile ?? "topre";
   const volume = config?.keyboard_sounds.volume ?? 0.55;
+  const spotlightRadius = config?.input.cursor_spotlight_radius ?? 140;
 
   const refreshWindows = async () => {
     try {
@@ -70,6 +73,8 @@ export function WindowsInputPage({
     api.listSwitchProfiles().then(setSwitches);
     api.getHyperKey().then(setHyperKey);
     api.getCheatsheet().then(setCheatsheet);
+    api.isKeyboardTapActive().then(setTapActive).catch(() => {});
+    api.isMultitouchActive().then(setMtActive).catch(() => {});
   }, []);
 
   const handleSnap = async (layout: string) => {
@@ -121,7 +126,7 @@ export function WindowsInputPage({
         </div>
       </div>
 
-      <div className="mac-card mac-card-pad">
+      <div className="mac-card mac-card-pad" data-module-anchor="window_manager">
         <div style={{ display: "grid", gridTemplateColumns: "repeat(6, minmax(0, 1fr))", gap: 8 }}>
           {SNAP_PRESETS.map((p) => (
             <button key={p.id} type="button" className="snap-tile" onClick={() => handleSnap(p.id)}>
@@ -175,7 +180,7 @@ export function WindowsInputPage({
           </div>
         </div>
 
-        <div className="mac-row">
+        <div className="mac-row" data-module-anchor="window_switcher">
           <div className="mac-row-label">Window Switcher — Open Windows ({windows.length})</div>
           <button type="button" className="mac-btn subtle" onClick={refreshWindows}>
             <RefreshCw size={12} /> Refresh
@@ -225,15 +230,27 @@ export function WindowsInputPage({
         </div>
       </div>
 
-      <div className="mac-section-header">Mouse & Cursor, Middle Click & Trackpad Gestures (Persisted)</div>
+      <div className="mac-row-header">
+        <div className="mac-section-header" style={{ margin: 0 }}>
+          Mouse & Cursor, Middle Click & Trackpad Gestures (Persisted)
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <span className={`mac-badge ${tapActive ? "green" : "orange"}`}>
+            CGEventTap: {tapActive ? "Active" : "Needs Input Monitoring"}
+          </span>
+          <span className={`mac-badge ${mtActive ? "green" : "orange"}`}>
+            Multitouch: {mtActive ? "Active" : "Standby"}
+          </span>
+        </div>
+      </div>
       <div className="mac-grid-2">
-        <div className="mac-card">
+        <div className="mac-card" data-module-anchor="mouse_cursor">
           <div className="mac-row">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <MacToolIcon id="mouse_cursor" size={28} />
               <div>
                 <div className="mac-row-label">Smooth Mouse Scrolling</div>
-                <div className="mac-row-sub">Inertia-smoothed scroll wheel for non-Apple mice.</div>
+                <div className="mac-row-sub">Inertia-smoothed wheel scrolling for external mice (Trackpad untouched).</div>
               </div>
             </div>
             <MacSwitch
@@ -248,20 +265,53 @@ export function WindowsInputPage({
           </div>
           <div className="mac-row">
             <div>
-              <div className="mac-row-label">Cursor Spotlight (Demo Highlight)</div>
-              <div className="mac-row-sub">Highlight pointer during calls and screen recordings.</div>
+              <div className="mac-row-label">Reverse External Mouse Scroll</div>
+              <div className="mac-row-sub">Invert scroll direction for mice only while keeping Trackpad natural scroll.</div>
             </div>
             <MacSwitch
-              checked={Boolean(config?.input.cursor_spotlight_enabled)}
+              checked={Boolean(config?.input.reverse_mouse_scroll)}
               onChange={(v) =>
                 onUpdateConfig(
-                  (c) => ({ ...c, input: { ...c.input, cursor_spotlight_enabled: v } }),
-                  `Cursor spotlight ${v ? "enabled" : "disabled"}`
+                  (c) => ({ ...c, input: { ...c.input, reverse_mouse_scroll: v } }),
+                  `Reverse mouse scroll ${v ? "on" : "off"}`
                 )
               }
             />
           </div>
           <div className="mac-row">
+            <div>
+              <div className="mac-row-label">Cursor Spotlight (Demo Highlight · {spotlightRadius}px)</div>
+              <div className="mac-row-sub">Click-through macOS pointer halo for presentations & recordings.</div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <input
+                type="range"
+                className="mac-slider"
+                style={{ width: 82 }}
+                min={70}
+                max={260}
+                step={10}
+                value={spotlightRadius}
+                onChange={(e) => {
+                  const r = Number(e.target.value);
+                  onUpdateConfig((c) => ({
+                    ...c,
+                    input: { ...c.input, cursor_spotlight_radius: r },
+                  }));
+                }}
+              />
+              <MacSwitch
+                checked={Boolean(config?.input.cursor_spotlight_enabled)}
+                onChange={(v) =>
+                  onUpdateConfig(
+                    (c) => ({ ...c, input: { ...c.input, cursor_spotlight_enabled: v } }),
+                    `Cursor spotlight ${v ? "enabled" : "disabled"}`
+                  )
+                }
+              />
+            </div>
+          </div>
+          <div className="mac-row" data-module-anchor="middle_click">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <MacToolIcon id="middle_click" size={28} />
               <div>
@@ -281,7 +331,7 @@ export function WindowsInputPage({
           </div>
         </div>
 
-        <div className="mac-card">
+        <div className="mac-card" data-module-anchor="trackpad_gestures">
           <div className="mac-row">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <MacToolIcon id="trackpad_gestures" size={28} />
@@ -335,7 +385,7 @@ export function WindowsInputPage({
 
       <div className="mac-section-header">Keyboard Sounds, Keyboard Remapping (Hyper Key) & Clean Mode</div>
       <div className="mac-card">
-        <div className="mac-row">
+        <div className="mac-row" data-module-anchor="keyboard_remapping">
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <MacToolIcon id="keyboard_remapping" size={28} />
             <div>
@@ -359,7 +409,7 @@ export function WindowsInputPage({
           />
         </div>
 
-        <div className="mac-row">
+        <div className="mac-row" data-module-anchor="keyboard_clean_mode">
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
             <MacToolIcon id="keyboard_clean_mode" size={28} />
             <div>
@@ -372,7 +422,7 @@ export function WindowsInputPage({
           </button>
         </div>
 
-        <div className="mac-row">
+        <div className="mac-row" data-module-anchor="keyboard_sounds">
           <div>
             <div className="mac-row-label">Switch Acoustic Volume (Persisted)</div>
             <div className="mac-row-sub">Pure-Rust DSP synthesis via rodio — zero copyrighted audio assets.</div>
@@ -460,7 +510,7 @@ export function WindowsInputPage({
       </div>
 
       <div className="mac-section-header">Shortcut Cheat Sheet</div>
-      <div className="mac-card">
+      <div className="mac-card" data-module-anchor="shortcut_cheatsheet">
         <div className="mac-row">
           <input
             className="mac-input"

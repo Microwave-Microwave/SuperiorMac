@@ -43,7 +43,7 @@ export function ConfigMcpPage({
         </button>
       </div>
 
-      <div className="mac-card mac-card-pad">
+      <div className="mac-card mac-card-pad" data-module-anchor="config_mcp">
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, fontSize: 12, color: "var(--mac-text-secondary)" }}>
           <FileCode2 size={14} /> Dotfiles-friendly TOML configuration shared by the Desktop UI, CLI, and MCP server.
         </div>

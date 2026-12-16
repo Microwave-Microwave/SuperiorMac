@@ -8,10 +8,18 @@ mod cg_ffi {
 
     pub type CGEventTapProxy = *mut c_void;
     pub type CGEventRef = *mut c_void;
+    pub type CGEventSourceRef = *mut c_void;
     pub type CFMachPortRef = *mut c_void;
     pub type CFRunLoopSourceRef = *mut c_void;
     pub type CFRunLoopRef = *mut c_void;
     pub type CFStringRef = *const c_void;
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug)]
+    pub struct CGPoint {
+        pub x: f64,
+        pub y: f64,
+    }
 
     pub type CGEventTapCallBack = extern "C" fn(
         proxy: CGEventTapProxy,
@@ -22,10 +30,22 @@ mod cg_ffi {
 
     pub const K_CG_SESSION_EVENT_TAP: u32 = 1;
     pub const K_CG_HEAD_INSERT_EVENT_TAP: u32 = 0;
-    pub const K_CG_EVENT_TAP_OPTION_LISTEN_ONLY: u32 = 1;
+    pub const K_CG_EVENT_TAP_OPTION_DEFAULT: u32 = 0; // Active tap (allows modifying mouse scroll)
     pub const K_CG_EVENT_KEY_DOWN: u32 = 10;
+    pub const K_CG_EVENT_SCROLL_WHEEL: u32 = 22;
+    pub const K_CG_EVENT_OTHER_MOUSE_DOWN: u32 = 25;
+    pub const K_CG_EVENT_OTHER_MOUSE_UP: u32 = 26;
     pub const K_CG_EVENT_TAP_DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
     pub const K_CG_KEYBOARD_EVENT_KEYCODE: u32 = 9;
+    pub const K_CG_SCROLL_WHEEL_EVENT_DELTA_AXIS1: u32 = 11;
+    pub const K_CG_SCROLL_WHEEL_EVENT_IS_CONTINUOUS: u32 = 88;
+    pub const K_CG_SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS1: u32 = 96;
+    pub const K_CG_HID_EVENT_TAP: u32 = 0;
+    pub const K_CG_MOUSE_BUTTON_CENTER: u32 = 2;
+    pub const K_CG_EVENT_FLAG_MASK_COMMAND: u64 = 0x0010_0000;
+    pub const K_CG_EVENT_FLAG_MASK_SHIFT: u64 = 0x0002_0000;
+    pub const K_CG_EVENT_FLAG_MASK_CONTROL: u64 = 0x0004_0000;
+    pub const K_CG_EVENT_FLAG_MASK_ALTERNATE: u64 = 0x0008_0000;
 
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
@@ -39,6 +59,23 @@ mod cg_ffi {
         ) -> CFMachPortRef;
         pub fn CGEventTapEnable(tap: CFMachPortRef, enable: bool);
         pub fn CGEventGetIntegerValueField(event: CGEventRef, field: u32) -> i64;
+        pub fn CGEventSetIntegerValueField(event: CGEventRef, field: u32, value: i64);
+        pub fn CGEventGetFlags(event: CGEventRef) -> u64;
+        pub fn CGEventSetFlags(event: CGEventRef, flags: u64);
+        pub fn CGEventCreate(source: CGEventSourceRef) -> CGEventRef;
+        pub fn CGEventGetLocation(event: CGEventRef) -> CGPoint;
+        pub fn CGEventCreateMouseEvent(
+            source: CGEventSourceRef,
+            mouse_type: u32,
+            mouse_cursor_position: CGPoint,
+            mouse_button: u32,
+        ) -> CGEventRef;
+        pub fn CGEventCreateKeyboardEvent(
+            source: CGEventSourceRef,
+            virtual_key: u16,
+            key_down: bool,
+        ) -> CGEventRef;
+        pub fn CGEventPost(tap: u32, event: CGEventRef);
     }
 
     #[link(name = "CoreFoundation", kind = "framework")]
@@ -56,12 +93,156 @@ mod cg_ffi {
             mode: CFStringRef,
         );
         pub fn CFRunLoopRun();
+        pub fn CFRelease(cf: *const c_void);
     }
 }
 
+/// Returns current global macOS mouse cursor location in top-left logical screen coordinates (`x`, `y`).
+pub fn get_mouse_location() -> (f64, f64) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let ev = cg_ffi::CGEventCreate(std::ptr::null_mut());
+        if ev.is_null() {
+            return (0.0, 0.0);
+        }
+        let pt = cg_ffi::CGEventGetLocation(ev);
+        cg_ffi::CFRelease(ev as *const c_void);
+        (pt.x, pt.y)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        (0.0, 0.0)
+    }
+}
+
+/// Posts a real native macOS middle mouse click at the current cursor coordinates.
+pub fn post_middle_click() {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let (x, y) = get_mouse_location();
+        let pt = cg_ffi::CGPoint { x, y };
+        let down = cg_ffi::CGEventCreateMouseEvent(
+            std::ptr::null_mut(),
+            cg_ffi::K_CG_EVENT_OTHER_MOUSE_DOWN,
+            pt,
+            cg_ffi::K_CG_MOUSE_BUTTON_CENTER,
+        );
+        let up = cg_ffi::CGEventCreateMouseEvent(
+            std::ptr::null_mut(),
+            cg_ffi::K_CG_EVENT_OTHER_MOUSE_UP,
+            pt,
+            cg_ffi::K_CG_MOUSE_BUTTON_CENTER,
+        );
+        if !down.is_null() {
+            cg_ffi::CGEventPost(cg_ffi::K_CG_HID_EVENT_TAP, down);
+            cg_ffi::CFRelease(down as *const c_void);
+        }
+        if !up.is_null() {
+            cg_ffi::CGEventPost(cg_ffi::K_CG_HID_EVENT_TAP, up);
+            cg_ffi::CFRelease(up as *const c_void);
+        }
+    }
+}
+
+/// Deletes `backspaces` characters and triggers `⌘V` to expand a text snippet in the active app.
+pub fn replace_typed_keyword_with_paste(backspaces: usize) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        for _ in 0..backspaces {
+            let down = cg_ffi::CGEventCreateKeyboardEvent(std::ptr::null_mut(), 51, true); // Delete
+            let up = cg_ffi::CGEventCreateKeyboardEvent(std::ptr::null_mut(), 51, false);
+            if !down.is_null() {
+                cg_ffi::CGEventPost(cg_ffi::K_CG_HID_EVENT_TAP, down);
+                cg_ffi::CFRelease(down as *const c_void);
+            }
+            if !up.is_null() {
+                cg_ffi::CGEventPost(cg_ffi::K_CG_HID_EVENT_TAP, up);
+                cg_ffi::CFRelease(up as *const c_void);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(12));
+        // Cmd+V (keycode 9 = 'v')
+        let v_down = cg_ffi::CGEventCreateKeyboardEvent(std::ptr::null_mut(), 9, true);
+        let v_up = cg_ffi::CGEventCreateKeyboardEvent(std::ptr::null_mut(), 9, false);
+        if !v_down.is_null() {
+            cg_ffi::CGEventSetFlags(v_down, cg_ffi::K_CG_EVENT_FLAG_MASK_COMMAND);
+            cg_ffi::CGEventPost(cg_ffi::K_CG_HID_EVENT_TAP, v_down);
+            cg_ffi::CFRelease(v_down as *const c_void);
+        }
+        if !v_up.is_null() {
+            cg_ffi::CGEventSetFlags(v_up, cg_ffi::K_CG_EVENT_FLAG_MASK_COMMAND);
+            cg_ffi::CGEventPost(cg_ffi::K_CG_HID_EVENT_TAP, v_up);
+            cg_ffi::CFRelease(v_up as *const c_void);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = backspaces;
+    }
+}
+
+/// Converts macOS US ANSI keycode + shift flag to printable ASCII for text snippet keyword matching.
+pub fn keycode_to_char(keycode: i64, shift: bool) -> Option<char> {
+    let pair = match keycode {
+        0 => ('a', 'A'),
+        1 => ('s', 'S'),
+        2 => ('d', 'D'),
+        3 => ('f', 'F'),
+        4 => ('h', 'H'),
+        5 => ('g', 'G'),
+        6 => ('z', 'Z'),
+        7 => ('x', 'X'),
+        8 => ('c', 'C'),
+        9 => ('v', 'V'),
+        11 => ('b', 'B'),
+        12 => ('q', 'Q'),
+        13 => ('w', 'W'),
+        14 => ('e', 'E'),
+        15 => ('r', 'R'),
+        16 => ('y', 'Y'),
+        17 => ('t', 'T'),
+        18 => ('1', '!'),
+        19 => ('2', '@'),
+        20 => ('3', '#'),
+        21 => ('4', '$'),
+        22 => ('6', '^'),
+        23 => ('5', '%'),
+        24 => ('=', '+'),
+        25 => ('9', '('),
+        26 => ('7', '&'),
+        27 => ('-', '_'),
+        28 => ('8', '*'),
+        29 => ('0', ')'),
+        31 => ('o', 'O'),
+        32 => ('u', 'U'),
+        34 => ('i', 'I'),
+        35 => ('p', 'P'),
+        37 => ('l', 'L'),
+        38 => ('j', 'J'),
+        40 => ('k', 'K'),
+        41 => (';', ':'),
+        43 => (',', '<'),
+        44 => ('/', '?'),
+        45 => ('n', 'N'),
+        46 => ('m', 'M'),
+        47 => ('.', '>'),
+        49 => (' ', ' '),
+        _ => return None,
+    };
+    Some(if shift { pair.1 } else { pair.0 })
+}
+
+#[derive(Clone)]
+pub struct EventTapFlags {
+    pub keyboard_sounds: Arc<AtomicBool>,
+    pub text_snippets: Arc<AtomicBool>,
+    pub smooth_mouse_scroll: Arc<AtomicBool>,
+    pub reverse_mouse_scroll: Arc<AtomicBool>,
+}
+
 struct TapContext {
-    enabled: Arc<AtomicBool>,
-    on_keydown: Box<dyn Fn(i64) + Send + Sync>,
+    flags: EventTapFlags,
+    on_keydown: Box<dyn Fn(i64, Option<char>) + Send + Sync>,
     #[cfg(target_os = "macos")]
     tap_port: std::sync::atomic::AtomicPtr<c_void>,
 }
@@ -84,37 +265,95 @@ extern "C" fn event_tap_callback(
         }
         return event;
     }
-    if event_type == cg_ffi::K_CG_EVENT_KEY_DOWN && ctx.enabled.load(Ordering::Relaxed) {
-        let keycode =
-            unsafe { cg_ffi::CGEventGetIntegerValueField(event, cg_ffi::K_CG_KEYBOARD_EVENT_KEYCODE) };
-        (ctx.on_keydown)(keycode);
+
+    if event_type == cg_ffi::K_CG_EVENT_KEY_DOWN {
+        let kb = ctx.flags.keyboard_sounds.load(Ordering::Relaxed);
+        let snip = ctx.flags.text_snippets.load(Ordering::Relaxed);
+        if kb || snip {
+            let keycode = unsafe {
+                cg_ffi::CGEventGetIntegerValueField(event, cg_ffi::K_CG_KEYBOARD_EVENT_KEYCODE)
+            };
+            let flags = unsafe { cg_ffi::CGEventGetFlags(event) };
+            let has_meta = (flags
+                & (cg_ffi::K_CG_EVENT_FLAG_MASK_COMMAND
+                    | cg_ffi::K_CG_EVENT_FLAG_MASK_CONTROL
+                    | cg_ffi::K_CG_EVENT_FLAG_MASK_ALTERNATE))
+                != 0;
+            let ch = if has_meta {
+                None
+            } else {
+                keycode_to_char(keycode, (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_SHIFT) != 0)
+            };
+            (ctx.on_keydown)(keycode, ch);
+        }
+    } else if event_type == cg_ffi::K_CG_EVENT_SCROLL_WHEEL {
+        // Only touch stepped (non-continuous) external mouse scroll wheels; keep Apple Trackpad native!
+        let is_continuous = unsafe {
+            cg_ffi::CGEventGetIntegerValueField(event, cg_ffi::K_CG_SCROLL_WHEEL_EVENT_IS_CONTINUOUS)
+        };
+        if is_continuous == 0 {
+            let reverse = ctx.flags.reverse_mouse_scroll.load(Ordering::Relaxed);
+            let smooth = ctx.flags.smooth_mouse_scroll.load(Ordering::Relaxed);
+            if reverse || smooth {
+                let delta = unsafe {
+                    cg_ffi::CGEventGetIntegerValueField(
+                        event,
+                        cg_ffi::K_CG_SCROLL_WHEEL_EVENT_DELTA_AXIS1,
+                    )
+                };
+                if delta != 0 {
+                    let sign = if reverse { -1 } else { 1 };
+                    let scaled = if smooth {
+                        delta * sign * 14
+                    } else {
+                        delta * sign
+                    };
+                    unsafe {
+                        if smooth {
+                            cg_ffi::CGEventSetIntegerValueField(
+                                event,
+                                cg_ffi::K_CG_SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS1,
+                                scaled,
+                            );
+                        } else {
+                            cg_ffi::CGEventSetIntegerValueField(
+                                event,
+                                cg_ffi::K_CG_SCROLL_WHEEL_EVENT_DELTA_AXIS1,
+                                scaled,
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
+
     event
 }
 
-/// Spawns a real listen-only macOS `CGEventTap` on a dedicated CFRunLoop thread.
-/// Calls `on_keydown(keycode)` on every system keystroke whenever `enabled` is true.
-/// Returns `true` if the tap was successfully created (requires Accessibility or Input Monitoring).
-pub fn spawn_global_keydown_listener<F>(enabled: Arc<AtomicBool>, on_keydown: F) -> bool
+/// Spawns a unified macOS `CGEventTap` powering Global Keyboard Sounds, Text Snippet Auto-Expansion,
+/// and External Mouse Smooth/Reverse Scrolling.
+pub fn spawn_global_event_tap<F>(flags: EventTapFlags, on_keydown: F) -> bool
 where
-    F: Fn(i64) + Send + Sync + 'static,
+    F: Fn(i64, Option<char>) + Send + Sync + 'static,
 {
     #[cfg(target_os = "macos")]
     {
         let (tx, rx) = std::sync::mpsc::channel::<bool>();
         std::thread::spawn(move || {
             let ctx = Box::new(TapContext {
-                enabled,
+                flags,
                 on_keydown: Box::new(on_keydown),
                 tap_port: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()),
             });
             let ctx_ptr = Box::into_raw(ctx);
-            let mask: u64 = 1u64 << cg_ffi::K_CG_EVENT_KEY_DOWN;
+            let mask: u64 =
+                (1u64 << cg_ffi::K_CG_EVENT_KEY_DOWN) | (1u64 << cg_ffi::K_CG_EVENT_SCROLL_WHEEL);
             let tap = unsafe {
                 cg_ffi::CGEventTapCreate(
                     cg_ffi::K_CG_SESSION_EVENT_TAP,
                     cg_ffi::K_CG_HEAD_INSERT_EVENT_TAP,
-                    cg_ffi::K_CG_EVENT_TAP_OPTION_LISTEN_ONLY,
+                    cg_ffi::K_CG_EVENT_TAP_OPTION_DEFAULT,
                     mask,
                     event_tap_callback,
                     ctx_ptr as *mut c_void,
@@ -140,7 +379,7 @@ where
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (enabled, on_keydown);
+        let _ = (flags, on_keydown);
         false
     }
 }

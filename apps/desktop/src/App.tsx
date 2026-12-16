@@ -65,6 +65,66 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cleanMode, setCleanMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [highlightedModule, setHighlightedModule] = useState<{ id: string; nonce: number } | null>(
+    null
+  );
+
+  const navigateToModule = useCallback((targetPage: string, moduleId?: string) => {
+    setPage(targetPage as PageId);
+    if (moduleId) {
+      setHighlightedModule({ id: moduleId, nonce: Date.now() });
+    } else {
+      setHighlightedModule(null);
+    }
+  }, []);
+
+  // Scroll smoothly to the relevant settings section and highlight it; dismiss on ANY click anywhere
+  useEffect(() => {
+    const clearHighlights = () => {
+      document
+        .querySelectorAll(".mac-focus-highlight")
+        .forEach((el) => el.classList.remove("mac-focus-highlight"));
+    };
+
+    clearHighlights();
+    if (!highlightedModule) return;
+
+    let dismissListenerAttached = false;
+    const dismiss = () => {
+      clearHighlights();
+      setHighlightedModule(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") dismiss();
+    };
+
+    const scrollTimer = window.setTimeout(() => {
+      const target = document.querySelector<HTMLElement>(
+        `[data-module-anchor~="${CSS.escape(highlightedModule.id)}"]`
+      );
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        target.classList.add("mac-focus-highlight");
+      }
+    }, 55);
+
+    // Attach global click-to-dismiss after originating click settles
+    const attachTimer = window.setTimeout(() => {
+      dismissListenerAttached = true;
+      window.addEventListener("pointerdown", dismiss, { capture: true });
+      window.addEventListener("keydown", onKeyDown);
+    }, 180);
+
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(attachTimer);
+      if (dismissListenerAttached) {
+        window.removeEventListener("pointerdown", dismiss, { capture: true });
+        window.removeEventListener("keydown", onKeyDown);
+      }
+      clearHighlights();
+    };
+  }, [highlightedModule, page]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -316,13 +376,14 @@ export default function App() {
               onOpenCleanMode={handleEnterCleanMode}
               onRefresh={refreshTelemetry}
               onToast={showToast}
-              onNavigate={(p) => setPage(p as PageId)}
+              onNavigate={navigateToModule}
             />
           )}
           {page === "productivity" && (
             <ProductivityPage
               config={config}
               onUpdateConfig={persistConfig}
+              onOpenCommandBar={() => setCmdOpen(true)}
               onToast={showToast}
               onRefreshHub={refreshTelemetry}
             />

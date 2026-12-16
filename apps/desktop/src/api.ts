@@ -3,6 +3,7 @@ import type {
   AccessoryBattery,
   ActionSpec,
   AiUsageReport,
+  AppAudioEntry,
   AudioDevice,
   BatteryStatus,
   ClipboardEntry,
@@ -208,6 +209,8 @@ export const api = {
     call<boolean>("set_file_shelf_visible", { visible }, () => visible),
   setCleanModeFullscreen: (active: boolean) =>
     call<boolean>("set_clean_mode_fullscreen", { active }, () => active),
+  setCursorSpotlight: (active: boolean, radius: number) =>
+    call<boolean>("set_cursor_spotlight", { active, radius }, () => active),
   showMainWindow: () => call<void>("show_main_window", undefined, () => undefined),
   getPermissions: () =>
     call<{ accessibility: boolean; input_monitoring: boolean; screen_recording: boolean }>(
@@ -218,6 +221,7 @@ export const api = {
   openPrivacyPane: (pane: string) =>
     call<void>("open_privacy_pane", { pane }, () => undefined),
   isKeyboardTapActive: () => call<boolean>("is_keyboard_tap_active", undefined, () => true),
+  isMultitouchActive: () => call<boolean>("is_multitouch_active", undefined, () => true),
   setFocusSound: (kind: string, volume: number) =>
     call<string | null>("set_focus_sound", { kind, volume }, () => (kind === "none" ? null : kind)),
   getFocusSound: () => call<string | null>("get_focus_sound", undefined, () => null),
@@ -509,6 +513,14 @@ export const api = {
       { name: "MacBook Air Speakers", manufacturer: "Apple Inc.", is_input: false, is_output: true, is_default_output: true, is_default_input: false, transport: "builtin", sample_rate: 48000 },
       { name: "MacBook Air Microphone", manufacturer: "Apple Inc.", is_input: true, is_output: false, is_default_output: false, is_default_input: true, transport: "builtin", sample_rate: 48000 },
     ]),
+  setDefaultAudioDevice: (name: string, isInput: boolean) =>
+    call<void>("set_default_audio_device", { name, isInput }, () => undefined),
+  listAppAudioLevels: () =>
+    call<AppAudioEntry[]>("list_app_audio_levels", undefined, () => [
+      { app_name: "Music", volume: 82, supports_volume: true, is_playing: true },
+    ]),
+  setAppVolume: (appName: string, percent: number) =>
+    call<void>("set_app_volume", { appName, percent }, () => undefined),
   getVolumeState: () => call<VolumeState>("get_volume_state", undefined, () => ({ ...previewState.volume })),
   setOutputVolume: (percent: number) =>
     call<void>("set_output_volume", { percent }, () => {

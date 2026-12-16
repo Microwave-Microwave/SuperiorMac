@@ -1,5 +1,5 @@
-use sm_config::SuperiorMacConfig;
-use sm_macos::audio::{AudioDevice, VolumeState};
+use sm_config::{ModuleId, SuperiorMacConfig};
+use sm_macos::audio::{AppAudioEntry, AudioDevice, VolumeState};
 use sm_macos::battery::{AccessoryBattery, BatteryStatus};
 use sm_macos::displays::DisplayInfo;
 use sm_macos::system::SystemSnapshot;
@@ -89,6 +89,11 @@ pub fn set_clean_mode_fullscreen(app: AppHandle, active: bool) -> Result<bool, S
 }
 
 #[tauri::command]
+pub fn set_cursor_spotlight(app: AppHandle, active: bool, radius: u16) -> Result<bool, String> {
+    crate::overlays::set_cursor_spotlight(&app, active, radius)
+}
+
+#[tauri::command]
 pub fn show_main_window(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -112,7 +117,18 @@ pub fn is_keyboard_tap_active(state: State<'_, AppState>) -> bool {
     state.engine.is_keyboard_tap_active()
 }
 
+#[tauri::command]
+pub fn is_multitouch_active(state: State<'_, AppState>) -> bool {
+    state.engine.is_multitouch_active()
+}
+
 // --- Core & Config ---
+
+fn sync_app_runtime(app: &AppHandle, cfg: &SuperiorMacConfig) {
+    let spot_on = cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.cursor_spotlight_enabled;
+    let _ = crate::overlays::set_cursor_spotlight(app, spot_on, cfg.input.cursor_spotlight_radius);
+    crate::sync_app_shortcuts(app, cfg);
+}
 
 #[tauri::command]
 pub fn list_modules(state: State<'_, AppState>) -> Vec<ModuleStatus> {
@@ -127,6 +143,7 @@ pub fn set_module_enabled(
     enabled: bool,
 ) -> Result<ModuleStatus, String> {
     let status = state.engine.set_module_enabled(&id, enabled).map_err(err_str)?;
+    let cfg = state.engine.get_config();
     match status.id.as_str() {
         "notch_hub" => {
             let _ = crate::overlays::set_notch_visible(&app, enabled);
@@ -139,6 +156,7 @@ pub fn set_module_enabled(
         }
         _ => {}
     }
+    sync_app_runtime(&app, &cfg);
     Ok(status)
 }
 
@@ -154,18 +172,24 @@ pub fn get_config_toml(state: State<'_, AppState>) -> Result<String, String> {
 
 #[tauri::command]
 pub fn update_config_toml(
+    app: AppHandle,
     state: State<'_, AppState>,
     raw: String,
 ) -> Result<SuperiorMacConfig, String> {
-    state.engine.update_config_toml(&raw).map_err(err_str)
+    let cfg = state.engine.update_config_toml(&raw).map_err(err_str)?;
+    sync_app_runtime(&app, &cfg);
+    Ok(cfg)
 }
 
 #[tauri::command]
 pub fn update_config(
+    app: AppHandle,
     state: State<'_, AppState>,
     config: SuperiorMacConfig,
 ) -> Result<SuperiorMacConfig, String> {
-    state.engine.update_config(config).map_err(err_str)
+    let cfg = state.engine.update_config(config).map_err(err_str)?;
+    sync_app_runtime(&app, &cfg);
+    Ok(cfg)
 }
 
 #[tauri::command]
@@ -612,6 +636,25 @@ pub fn set_display_dimming(
 pub async fn list_audio_devices(state: State<'_, AppState>) -> Result<Vec<AudioDevice>, String> {
     let engine = Arc::clone(&state.engine);
     run_blocking(move || engine.list_audio_devices().map_err(err_str)).await?
+}
+
+#[tauri::command]
+pub async fn set_default_audio_device(name: String, is_input: bool) -> Result<(), String> {
+    run_blocking(move || {
+        sm_macos::audio::set_default_audio_device_by_name(&name, is_input).map_err(err_str)
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn list_app_audio_levels() -> Result<Vec<AppAudioEntry>, String> {
+    run_blocking(sm_macos::audio::list_app_audio_levels).await
+}
+
+#[tauri::command]
+pub async fn set_app_volume(app_name: String, percent: u8) -> Result<(), String> {
+    run_blocking(move || sm_macos::audio::set_app_volume(&app_name, percent).map_err(err_str))
+        .await?
 }
 
 #[tauri::command]

@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { NotchOverlayApp } from "./components/NotchOverlayApp";
 import {
+  CursorSpotlightOverlayApp,
   DimmingShadeOverlayApp,
   FileShelfOverlayApp,
   FloatingCommandBarApp,
@@ -31,6 +32,8 @@ function RootView() {
       return <FileShelfOverlayApp />;
     case "dimming":
       return <DimmingShadeOverlayApp initialPct={Number(params.get("pct") || "0")} />;
+    case "cursor_spotlight":
+      return <CursorSpotlightOverlayApp initialRadius={Number(params.get("r") || "140")} />;
     case "clean_mode":
       return <FullscreenCleanModeApp />;
     default:

@@ -23,6 +23,7 @@ import { MacSwitch } from "../components/MacControls";
 import type {
   AccessoryBattery,
   AiUsageReport,
+  AppAudioEntry,
   AudioDevice,
   BatteryStatus,
   DisplayInfo,
@@ -56,6 +57,7 @@ export function SystemPowerAiPage({
   const [accessories, setAccessories] = useState<AccessoryBattery[]>([]);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [audioDevices, setAudioDevices] = useState<AudioDevice[]>([]);
+  const [appAudio, setAppAudio] = useState<AppAudioEntry[]>([]);
   const [volume, setVolume] = useState<VolumeState | null>(null);
   const [keepAwake, setKeepAwake] = useState<KeepAwakeState | null>(null);
   const [activeAgents, setActiveAgents] = useState<string[]>([]);
@@ -73,10 +75,11 @@ export function SystemPowerAiPage({
   const chargeLimitEnabled = config?.battery.charge_limit_enabled ?? false;
 
   const load = async () => {
-    const [acc, disp, aud, vol, ka, agents, ai, sound, p] = await Promise.all([
+    const [acc, disp, aud, appsAud, vol, ka, agents, ai, sound, p] = await Promise.all([
       api.getAccessoryBatteries(),
       api.listDisplays(),
       api.listAudioDevices(),
+      api.listAppAudioLevels().catch(() => []),
       api.getVolumeState(),
       api.getKeepAwake(),
       api.detectActiveAiAgents(),
@@ -87,6 +90,7 @@ export function SystemPowerAiPage({
     setAccessories(acc);
     setDisplays(disp);
     setAudioDevices(aud);
+    setAppAudio(appsAud);
     setVolume(vol);
     setKeepAwake(ka);
     setActiveAgents(agents);
@@ -102,7 +106,7 @@ export function SystemPowerAiPage({
   return (
     <div className="mac-page-max">
       <div className="mac-section-header">Battery Care & Connected Accessory Batteries</div>
-      <div className="mac-card">
+      <div className="mac-card" data-module-anchor="battery_care">
         <div className="mac-card-pad" style={{ borderBottom: "1px solid var(--mac-border)" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -189,7 +193,7 @@ export function SystemPowerAiPage({
       <div className="mac-grid-2">
         <div>
           <div className="mac-section-header" style={{ marginBottom: 8 }}>Display Control</div>
-          <div className="mac-card">
+          <div className="mac-card" data-module-anchor="display_control">
             {displays.map((d) => (
               <div key={d.id} className="mac-row">
                 <div>
@@ -260,7 +264,7 @@ export function SystemPowerAiPage({
 
         <div>
           <div className="mac-section-header" style={{ marginBottom: 8 }}>Audio Control & Focus Soundscapes</div>
-          <div className="mac-card">
+          <div className="mac-card" data-module-anchor="audio_control">
             <div className="mac-row">
               <div className="mac-row-label">Output Volume ({volume?.output_volume ?? 50}%)</div>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -336,8 +340,86 @@ export function SystemPowerAiPage({
                 })}
               </div>
             </div>
-            <div className="mac-card-pad" style={{ fontSize: 11.5, color: "var(--mac-text-secondary)" }}>
-              Devices: {audioDevices.map((d) => `${d.name}${d.is_default_output ? " ★" : ""}`).join(" · ") || "Built-in"}
+            <div className="mac-card-pad" style={{ borderTop: "1px solid var(--mac-border)", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--mac-text-tertiary)", letterSpacing: "0.03em" }}>
+                COREAUDIO OUTPUT & INPUT SWITCHER
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {audioDevices
+                  .filter((d) => d.is_output)
+                  .map((d) => (
+                    <button
+                      key={`out-${d.name}`}
+                      type="button"
+                      className={d.is_default_output ? "mac-btn primary" : "mac-btn subtle"}
+                      onClick={async () => {
+                        try {
+                          await api.setDefaultAudioDevice(d.name, false);
+                          onToast(`Output switched → ${d.name}`);
+                          load();
+                        } catch (e) {
+                          onToast(String(e));
+                        }
+                      }}
+                    >
+                      {d.is_default_output ? "★ " : ""}
+                      {d.name}
+                    </button>
+                  ))}
+                {audioDevices
+                  .filter((d) => d.is_input)
+                  .map((d) => (
+                    <button
+                      key={`in-${d.name}`}
+                      type="button"
+                      className={d.is_default_input ? "mac-btn" : "mac-btn subtle"}
+                      onClick={async () => {
+                        try {
+                          await api.setDefaultAudioDevice(d.name, true);
+                          onToast(`Input switched → ${d.name}`);
+                          load();
+                        } catch (e) {
+                          onToast(String(e));
+                        }
+                      }}
+                    >
+                      Mic: {d.name}
+                      {d.is_default_input ? " ★" : ""}
+                    </button>
+                  ))}
+              </div>
+              {appAudio.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 6, borderTop: "1px solid var(--mac-border)" }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 600, color: "var(--mac-text-tertiary)" }}>
+                    PER-APP VOLUME
+                  </div>
+                  {appAudio.map((app) => (
+                    <div key={app.app_name} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                      <span style={{ fontSize: 12, fontWeight: 550 }}>
+                        {app.app_name} {app.is_playing ? "• Playing" : ""}
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <input
+                          type="range"
+                          className="mac-slider"
+                          style={{ width: 110 }}
+                          min={0}
+                          max={100}
+                          value={app.volume}
+                          onChange={async (e) => {
+                            const p = Number(e.target.value);
+                            setAppAudio((prev) =>
+                              prev.map((x) => (x.app_name === app.app_name ? { ...x, volume: p } : x))
+                            );
+                            await api.setAppVolume(app.app_name, p).catch(() => {});
+                          }}
+                        />
+                        <span className="tabular" style={{ fontSize: 11, width: 32 }}>{app.volume}%</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -345,7 +427,7 @@ export function SystemPowerAiPage({
 
       <div className="mac-section-header">Keep Awake (AI-Aware), Screen Share Shield & Auto Quit</div>
       <div className="mac-card">
-        <div className="mac-row">
+        <div className="mac-row" data-module-anchor="keep_awake">
           <div>
             <div className="mac-row-label">
               <Zap size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--mac-green)" }} />
@@ -407,7 +489,7 @@ export function SystemPowerAiPage({
           />
         </div>
 
-        <div className="mac-row">
+        <div className="mac-row" data-module-anchor="screen_shield">
           <div>
             <div className="mac-row-label">
               <Shield size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--mac-purple)" }} />
@@ -429,7 +511,7 @@ export function SystemPowerAiPage({
           />
         </div>
 
-        <div className="mac-row">
+        <div className="mac-row" data-module-anchor="auto_quit">
           <div>
             <div className="mac-row-label">
               <PowerOff size={13} style={{ verticalAlign: "-2px", marginRight: 6, color: "var(--mac-red)" }} />
@@ -513,6 +595,55 @@ export function SystemPowerAiPage({
         </div>
       </div>
 
+      <div className="mac-section-header">Menu Bar & Live Stats (Persisted in config.toml)</div>
+      <div className="mac-card" data-module-anchor="menu_bar">
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">Show CPU % in macOS Menu Bar</div>
+            <div className="mac-row-sub">Live CPU load displayed next to ⌘ in the top menu bar.</div>
+          </div>
+          <MacSwitch
+            checked={Boolean(config?.menu_bar.show_cpu)}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, menu_bar: { ...c.menu_bar, show_cpu: v } }),
+                `Menu bar CPU ${v ? "shown" : "hidden"}`
+              )
+            }
+          />
+        </div>
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">Show Memory (GB) in macOS Menu Bar</div>
+            <div className="mac-row-sub">Live unified memory footprint updated every 3 seconds.</div>
+          </div>
+          <MacSwitch
+            checked={Boolean(config?.menu_bar.show_memory)}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, menu_bar: { ...c.menu_bar, show_memory: v } }),
+                `Menu bar RAM ${v ? "shown" : "hidden"}`
+              )
+            }
+          />
+        </div>
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">Show Battery % in macOS Menu Bar</div>
+            <div className="mac-row-sub">AppleSmartBattery charge percentage in the SuperiorMac tray item.</div>
+          </div>
+          <MacSwitch
+            checked={Boolean(config?.menu_bar.show_battery)}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, menu_bar: { ...c.menu_bar, show_battery: v } }),
+                `Menu bar battery ${v ? "shown" : "hidden"}`
+              )
+            }
+          />
+        </div>
+      </div>
+
       <div className="mac-row-header">
         <div className="mac-section-header" style={{ margin: 0 }}>
           AI Usage Center (100% Local Offline Scan · Zero Credentials Touched by Default)
@@ -529,7 +660,7 @@ export function SystemPowerAiPage({
         </button>
       </div>
 
-      <div className="mac-card">
+      <div className="mac-card" data-module-anchor="ai_usage">
         <div className="mac-row" style={{ background: "var(--mac-recessed)" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Brain size={15} color="var(--mac-purple)" />

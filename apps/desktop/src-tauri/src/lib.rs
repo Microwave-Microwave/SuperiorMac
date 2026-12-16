@@ -2,15 +2,125 @@ mod commands;
 mod overlays;
 
 use commands::AppState;
-use sm_config::ModuleId;
+use sm_config::{ModuleId, SuperiorMacConfig};
 use sm_modules::SuperiorMacEngine;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager,
+    AppHandle, Manager,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+static REGISTERED_APP_SHORTCUTS: OnceLock<Mutex<Vec<Shortcut>>> = OnceLock::new();
+
+fn app_shortcut_registry() -> &'static Mutex<Vec<Shortcut>> {
+    REGISTERED_APP_SHORTCUTS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Parses human-friendly macOS shortcut strings such as "⌥⌘T", "Cmd+Alt+T", "Ctrl+Shift+K"
+/// into a `tauri_plugin_global_shortcut::Shortcut`.
+pub fn parse_shortcut_str(raw: &str) -> Option<Shortcut> {
+    let mut mods = Modifiers::empty();
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    // Handle macOS glyph notation ("⌥⌘T", "⌃⇧F", etc.) as well as "+" delimited ("Cmd+Alt+T")
+    let mut key_token = String::new();
+    if trimmed.contains('+') {
+        for part in trimmed.split('+') {
+            let p = part.trim().to_ascii_lowercase();
+            match p.as_str() {
+                "cmd" | "command" | "super" | "meta" | "⌘" => mods |= Modifiers::SUPER,
+                "alt" | "opt" | "option" | "⌥" => mods |= Modifiers::ALT,
+                "ctrl" | "control" | "⌃" => mods |= Modifiers::CONTROL,
+                "shift" | "⇧" => mods |= Modifiers::SHIFT,
+                other => key_token = other.to_string(),
+            }
+        }
+    } else {
+        for ch in trimmed.chars() {
+            match ch {
+                '⌘' => mods |= Modifiers::SUPER,
+                '⌥' => mods |= Modifiers::ALT,
+                '⌃' => mods |= Modifiers::CONTROL,
+                '⇧' => mods |= Modifiers::SHIFT,
+                c if !c.is_whitespace() => key_token.push(c.to_ascii_lowercase()),
+                _ => {}
+            }
+        }
+    }
+
+    let code = match key_token.as_str() {
+        "a" => Code::KeyA,
+        "b" => Code::KeyB,
+        "c" => Code::KeyC,
+        "d" => Code::KeyD,
+        "e" => Code::KeyE,
+        "f" => Code::KeyF,
+        "g" => Code::KeyG,
+        "h" => Code::KeyH,
+        "i" => Code::KeyI,
+        "j" => Code::KeyJ,
+        "k" => Code::KeyK,
+        "l" => Code::KeyL,
+        "m" => Code::KeyM,
+        "n" => Code::KeyN,
+        "o" => Code::KeyO,
+        "p" => Code::KeyP,
+        "q" => Code::KeyQ,
+        "r" => Code::KeyR,
+        "s" => Code::KeyS,
+        "t" => Code::KeyT,
+        "u" => Code::KeyU,
+        "v" => Code::KeyV,
+        "w" => Code::KeyW,
+        "x" => Code::KeyX,
+        "y" => Code::KeyY,
+        "z" => Code::KeyZ,
+        "0" => Code::Digit0,
+        "1" => Code::Digit1,
+        "2" => Code::Digit2,
+        "3" => Code::Digit3,
+        "4" => Code::Digit4,
+        "5" => Code::Digit5,
+        "6" => Code::Digit6,
+        "7" => Code::Digit7,
+        "8" => Code::Digit8,
+        "9" => Code::Digit9,
+        "space" => Code::Space,
+        "enter" | "return" => Code::Enter,
+        "tab" => Code::Tab,
+        "left" => Code::ArrowLeft,
+        "right" => Code::ArrowRight,
+        "up" => Code::ArrowUp,
+        "down" => Code::ArrowDown,
+        _ => return None,
+    };
+
+    Some(Shortcut::new(if mods.is_empty() { None } else { Some(mods) }, code))
+}
+
+/// Synchronizes dynamic global shortcuts for the `app_shortcuts` module whenever config changes.
+pub fn sync_app_shortcuts(app: &AppHandle, cfg: &SuperiorMacConfig) {
+    let gs = app.global_shortcut();
+    let mut reg = app_shortcut_registry().lock().unwrap();
+    for old in reg.drain(..) {
+        let _ = gs.unregister(old);
+    }
+    if !cfg.is_enabled(ModuleId::AppShortcuts) {
+        return;
+    }
+    for binding in &cfg.app_shortcuts {
+        if let Some(sc) = parse_shortcut_str(&binding.shortcut) {
+            if gs.register(sc).is_ok() {
+                reg.push(sc);
+            }
+        }
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -18,7 +128,7 @@ pub fn run() {
         SuperiorMacEngine::init().expect("Failed to initialize SuperiorMac Rust engine"),
     );
 
-    // Start real macOS background daemons (CGEventTap Keyboard Sounds, Clipboard watcher, AI Keep Awake, Auto Quit)
+    // Start real macOS background daemons (Unified CGEventTap, MultitouchSupport, Media Auto Pause, Clipboard, AI Keep Awake, Auto Quit)
     engine.start_desktop_daemons();
 
     let tray_engine = Arc::clone(&engine);
@@ -36,8 +146,10 @@ pub fn run() {
                         && cfg.is_enabled(ModuleId::CommandBar)
                     {
                         let _ = overlays::toggle_command_bar(app);
-                    } else if cfg.is_enabled(ModuleId::WindowManager) {
-                        let eng = Arc::clone(&shortcut_engine);
+                        return;
+                    }
+
+                    if cfg.is_enabled(ModuleId::WindowManager) {
                         let layout = if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::ArrowLeft) {
                             Some("left_half")
                         } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::ArrowRight) {
@@ -50,9 +162,25 @@ pub fn run() {
                             None
                         };
                         if let Some(l) = layout {
+                            let eng = Arc::clone(&shortcut_engine);
                             std::thread::spawn(move || {
                                 let _ = eng.snap_window(l, None);
                             });
+                            return;
+                        }
+                    }
+
+                    if cfg.is_enabled(ModuleId::AppShortcuts) {
+                        for binding in &cfg.app_shortcuts {
+                            if let Some(parsed) = parse_shortcut_str(&binding.shortcut) {
+                                if parsed == *shortcut {
+                                    let target = binding.app_name.clone();
+                                    std::thread::spawn(move || {
+                                        let _ = sm_macos::windows::activate_app(&target);
+                                    });
+                                    return;
+                                }
+                            }
                         }
                     }
                 })
@@ -80,7 +208,7 @@ pub fn run() {
                 }
             }
 
-            // Register real system-wide macOS global hotkeys
+            // Register core system-wide macOS global hotkeys + dynamic App Shortcuts
             let gs = app.global_shortcut();
             let _ = gs.register(Shortcut::new(Some(Modifiers::ALT), Code::Space));
             let _ = gs.register(Shortcut::new(
@@ -99,12 +227,21 @@ pub fn run() {
                 Some(Modifiers::CONTROL | Modifiers::ALT),
                 Code::KeyC,
             ));
+            sync_app_shortcuts(app.handle(), &cfg);
 
-            // Spawn enabled floating macOS overlays immediately on launch
+            // Spawn enabled floating macOS overlays immediately on launch + 60Hz native cursor loop
             let _ = overlays::ensure_notch_window(app.handle(), cfg.is_enabled(ModuleId::NotchHub));
             if cfg.is_enabled(ModuleId::WidgetDock) {
                 let _ = overlays::set_widget_dock_visible(app.handle(), true);
             }
+            if cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.cursor_spotlight_enabled {
+                let _ = overlays::set_cursor_spotlight(
+                    app.handle(),
+                    true,
+                    cfg.input.cursor_spotlight_radius,
+                );
+            }
+            overlays::start_overlay_cursor_loop(app.handle().clone());
 
             // Native macOS menu bar tray icon with live stats & quick actions
             let show_item = MenuItem::with_id(app, "show", "Open SuperiorMac", true, None::<&str>)?;
@@ -180,7 +317,7 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Live macOS Menu Bar Stats updater (updates real menu bar title when menu_bar module is enabled)
+            // Live macOS Menu Bar Stats updater
             let stats_app = app.handle().clone();
             let stats_eng = Arc::clone(&tray_engine);
             std::thread::spawn(move || loop {
@@ -226,10 +363,12 @@ pub fn run() {
             commands::set_widget_dock_visible,
             commands::set_file_shelf_visible,
             commands::set_clean_mode_fullscreen,
+            commands::set_cursor_spotlight,
             commands::show_main_window,
             commands::get_permissions,
             commands::open_privacy_pane,
             commands::is_keyboard_tap_active,
+            commands::is_multitouch_active,
             commands::list_modules,
             commands::set_module_enabled,
             commands::get_config,
@@ -297,6 +436,9 @@ pub fn run() {
             commands::nudge_brightness,
             commands::set_display_dimming,
             commands::list_audio_devices,
+            commands::set_default_audio_device,
+            commands::list_app_audio_levels,
+            commands::set_app_volume,
             commands::get_volume_state,
             commands::set_output_volume,
             commands::set_output_muted,

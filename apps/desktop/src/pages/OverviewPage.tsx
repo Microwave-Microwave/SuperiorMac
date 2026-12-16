@@ -74,7 +74,7 @@ export function OverviewPage({
   onOpenCleanMode: () => void;
   onRefresh: () => void;
   onToast: (msg: string) => void;
-  onNavigate: (page: string) => void;
+  onNavigate: (page: string, moduleId?: string) => void;
 }) {
   const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
   const [category, setCategory] = useState<string>("All");
@@ -256,11 +256,7 @@ export function OverviewPage({
             <div className="tool-tile-head">
               <div
                 className="tool-tile-title-wrap"
-                onClick={() => {
-                  if (m.id === "command_bar") onOpenCommandBar();
-                  else if (m.id === "keyboard_clean_mode") onOpenCleanMode();
-                  else onNavigate(routeForModule(m));
-                }}
+                onClick={() => onNavigate(routeForModule(m), m.id)}
               >
                 <MacToolIcon id={m.id} size={38} />
                 <div style={{ minWidth: 0 }}>
@@ -295,13 +291,9 @@ export function OverviewPage({
               <button
                 type="button"
                 className="mac-btn subtle"
-                onClick={() => {
-                  if (m.id === "command_bar") onOpenCommandBar();
-                  else if (m.id === "keyboard_clean_mode") onOpenCleanMode();
-                  else onNavigate(routeForModule(m));
-                }}
+                onClick={() => onNavigate(routeForModule(m), m.id)}
               >
-                Configure
+                Settings
               </button>
             </div>
           </div>

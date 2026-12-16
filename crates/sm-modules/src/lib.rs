@@ -83,8 +83,10 @@ pub struct SuperiorMacEngine {
     clean_mode_active: Mutex<bool>,
     display_dimming_pct: Mutex<u8>,
     focus_sound: keyboard_sounds::FocusSoundController,
-    keyboard_sounds_enabled: Arc<AtomicBool>,
+    event_flags: sm_macos::events::EventTapFlags,
+    multitouch_flags: sm_macos::multitouch::MultitouchFlags,
     keyboard_tap_active: AtomicBool,
+    multitouch_active: AtomicBool,
 }
 
 impl SuperiorMacEngine {
@@ -104,7 +106,30 @@ impl SuperiorMacEngine {
 
     fn from_parts(config: SuperiorMacConfig, storage: Storage) -> Self {
         let default_w = config.window_manager.scrolling_default_width_pct;
-        let kb_enabled = config.is_enabled(ModuleId::KeyboardSounds);
+        let event_flags = sm_macos::events::EventTapFlags {
+            keyboard_sounds: Arc::new(AtomicBool::new(config.is_enabled(ModuleId::KeyboardSounds))),
+            text_snippets: Arc::new(AtomicBool::new(config.is_enabled(ModuleId::TextSnippets))),
+            smooth_mouse_scroll: Arc::new(AtomicBool::new(
+                config.is_enabled(ModuleId::MouseCursor) && config.input.smooth_mouse_scroll,
+            )),
+            reverse_mouse_scroll: Arc::new(AtomicBool::new(
+                config.is_enabled(ModuleId::MouseCursor) && config.input.reverse_mouse_scroll,
+            )),
+        };
+        let multitouch_flags = sm_macos::multitouch::MultitouchFlags {
+            middle_click: Arc::new(AtomicBool::new(
+                config.is_enabled(ModuleId::MiddleClick) || config.input.three_finger_middle_click,
+            )),
+            gestures_enabled: Arc::new(AtomicBool::new(
+                config.is_enabled(ModuleId::TrackpadGestures),
+            )),
+            right_edge_volume: Arc::new(AtomicBool::new(config.input.gesture_right_edge_volume)),
+            left_edge_brightness: Arc::new(AtomicBool::new(
+                config.input.gesture_left_edge_brightness,
+            )),
+            corner_play_pause: Arc::new(AtomicBool::new(config.input.gesture_corner_play_pause)),
+            top_right_mute: Arc::new(AtomicBool::new(config.input.gesture_top_right_mute)),
+        };
         Self {
             config: Arc::new(RwLock::new(config)),
             storage: Arc::new(storage),
@@ -120,26 +145,106 @@ impl SuperiorMacEngine {
             clean_mode_active: Mutex::new(false),
             display_dimming_pct: Mutex::new(0),
             focus_sound: keyboard_sounds::FocusSoundController::new(),
-            keyboard_sounds_enabled: Arc::new(AtomicBool::new(kb_enabled)),
+            event_flags,
+            multitouch_flags,
             keyboard_tap_active: AtomicBool::new(false),
+            multitouch_active: AtomicBool::new(false),
         }
     }
 
-    /// Starts real macOS background engines for the desktop app (Global Keyboard Sounds CGEventTap,
-    /// Clipboard watcher, AI-aware Keep Awake, and Auto Quit).
+    fn sync_runtime_flags(&self, cfg: &SuperiorMacConfig) {
+        self.event_flags
+            .keyboard_sounds
+            .store(cfg.is_enabled(ModuleId::KeyboardSounds), Ordering::Relaxed);
+        self.event_flags
+            .text_snippets
+            .store(cfg.is_enabled(ModuleId::TextSnippets), Ordering::Relaxed);
+        self.event_flags.smooth_mouse_scroll.store(
+            cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.smooth_mouse_scroll,
+            Ordering::Relaxed,
+        );
+        self.event_flags.reverse_mouse_scroll.store(
+            cfg.is_enabled(ModuleId::MouseCursor) && cfg.input.reverse_mouse_scroll,
+            Ordering::Relaxed,
+        );
+
+        self.multitouch_flags.middle_click.store(
+            cfg.is_enabled(ModuleId::MiddleClick) || cfg.input.three_finger_middle_click,
+            Ordering::Relaxed,
+        );
+        self.multitouch_flags
+            .gestures_enabled
+            .store(cfg.is_enabled(ModuleId::TrackpadGestures), Ordering::Relaxed);
+        self.multitouch_flags
+            .right_edge_volume
+            .store(cfg.input.gesture_right_edge_volume, Ordering::Relaxed);
+        self.multitouch_flags
+            .left_edge_brightness
+            .store(cfg.input.gesture_left_edge_brightness, Ordering::Relaxed);
+        self.multitouch_flags
+            .corner_play_pause
+            .store(cfg.input.gesture_corner_play_pause, Ordering::Relaxed);
+        self.multitouch_flags
+            .top_right_mute
+            .store(cfg.input.gesture_top_right_mute, Ordering::Relaxed);
+    }
+
+    /// Starts all real macOS background engines for the desktop app:
+    /// 1. Unified CGEventTap (Keyboard Sounds + Auto-Expanding Text Snippets + Mouse Smooth/Reverse Scroll)
+    /// 2. MultitouchSupport Trackpad Engine (3-Finger Middle Click + Edge/Corner Gestures)
+    /// 3. Clipboard History Watcher (password-manager aware)
+    /// 4. AI-Aware Keep Awake + Auto Quit + Media Auto Pause daemon
     pub fn start_desktop_daemons(self: &Arc<Self>) {
-        // 1. Real macOS CGEventTap for system-wide Mechanical Keyboard Sounds
+        // 1. Unified CGEventTap
         let cfg_arc = Arc::clone(&self.config);
-        let kb_flag = Arc::clone(&self.keyboard_sounds_enabled);
+        let storage_arc = Arc::clone(&self.storage);
+        let flags = self.event_flags.clone();
         let player = Arc::new(keyboard_sounds::KeystrokeAudioPlayer::new());
-        let tap_ok = sm_macos::events::spawn_global_keydown_listener(kb_flag, move |keycode| {
-            let ks = cfg_arc.read().unwrap().keyboard_sounds.clone();
-            let is_space = keycode == 49;
-            player.play(&ks.profile, ks.volume, is_space);
+        let typed_buf = Arc::new(Mutex::new(String::with_capacity(64)));
+        let tap_ok = sm_macos::events::spawn_global_event_tap(flags, move |keycode, ch| {
+            let cfg = cfg_arc.read().unwrap().clone();
+            if cfg.is_enabled(ModuleId::KeyboardSounds) {
+                let is_space = keycode == 49;
+                player.play(&cfg.keyboard_sounds.profile, cfg.keyboard_sounds.volume, is_space);
+            }
+            if cfg.is_enabled(ModuleId::TextSnippets) {
+                let mut buf = typed_buf.lock().unwrap();
+                if keycode == 51 {
+                    buf.pop();
+                } else if let Some(c) = ch {
+                    buf.push(c);
+                    if buf.len() > 40 {
+                        let drop_n = buf.len() - 40;
+                        buf.drain(..drop_n);
+                    }
+                    if let Ok(snips) = storage_arc.list_snippets() {
+                        if let Some(matched) = snips
+                            .into_iter()
+                            .find(|s| s.keyword.len() >= 2 && buf.ends_with(&s.keyword))
+                        {
+                            let kw_len = matched.keyword.chars().count();
+                            buf.clear();
+                            let expanded = snippets::expand_snippet_template(&matched.body, None);
+                            let _ = storage_arc.increment_snippet_use(&matched.id);
+                            std::thread::spawn(move || {
+                                if sm_macos::clipboard::set_clipboard_text(&expanded).is_ok() {
+                                    sm_macos::events::replace_typed_keyword_with_paste(kw_len);
+                                }
+                            });
+                        }
+                    }
+                } else {
+                    buf.clear();
+                }
+            }
         });
         self.keyboard_tap_active.store(tap_ok, Ordering::Relaxed);
 
-        // 2. Real Clipboard History watcher (lazy: sleeps quietly if disabled)
+        // 2. Native MultitouchSupport Trackpad Engine (Middle Click + Trackpad Gestures)
+        let mt_ok = sm_macos::multitouch::start_multitouch_engine(self.multitouch_flags.clone());
+        self.multitouch_active.store(mt_ok, Ordering::Relaxed);
+
+        // 3. Real Clipboard History watcher (lazy: sleeps quietly if disabled)
         let clip_engine = Arc::clone(self);
         std::thread::spawn(move || loop {
             let interval = clip_engine.get_config().clipboard.poll_interval_ms.max(350);
@@ -147,17 +252,34 @@ impl SuperiorMacEngine {
             std::thread::sleep(std::time::Duration::from_millis(interval));
         });
 
-        // 3. Real AI-Aware Keep Awake + Auto Quit idle app monitor
+        // 4. Real AI-Aware Keep Awake + Auto Quit + Media Auto Pause daemon
         let power_engine = Arc::clone(self);
         std::thread::spawn(move || {
             use std::collections::HashMap;
             use std::time::Instant;
             let mut last_active: HashMap<String, Instant> = HashMap::new();
             let mut ai_held_awake = false;
+            let mut paused_music_for_browser = false;
 
             loop {
-                std::thread::sleep(std::time::Duration::from_secs(15));
+                std::thread::sleep(std::time::Duration::from_secs(6));
                 let cfg = power_engine.get_config();
+
+                // Media Auto Pause (pauses Music/Spotify while browser video plays, resumes after)
+                if cfg.is_enabled(ModuleId::NotchHub) && cfg.notch_hub.media_auto_pause {
+                    let browser_playing = sm_macos::audio::is_browser_media_playing();
+                    if browser_playing {
+                        if let Some(np) = sm_macos::audio::get_now_playing() {
+                            if np.is_playing {
+                                let _ = sm_macos::audio::media_command("pause");
+                                paused_music_for_browser = true;
+                            }
+                        }
+                    } else if paused_music_for_browser {
+                        let _ = sm_macos::audio::media_command("play");
+                        paused_music_for_browser = false;
+                    }
+                }
 
                 // AI-aware Keep Awake
                 if cfg.is_enabled(ModuleId::KeepAwake) && cfg.power.keep_awake_while_ai_works {
@@ -210,6 +332,10 @@ impl SuperiorMacEngine {
         self.keyboard_tap_active.load(Ordering::Relaxed)
     }
 
+    pub fn is_multitouch_active(&self) -> bool {
+        self.multitouch_active.load(Ordering::Relaxed)
+    }
+
     pub fn set_focus_sound(&self, kind: &str, volume: f32) -> Option<String> {
         self.focus_sound.start(kind, volume)
     }
@@ -237,14 +363,13 @@ impl SuperiorMacEngine {
     pub fn set_module_enabled(&self, id: &str, enabled: bool) -> Result<ModuleStatus> {
         let m = ModuleId::from_str_id(id)
             .ok_or_else(|| anyhow!("Unknown module id: {}", id))?;
-        {
+        let snapshot = {
             let mut cfg = self.config.write().unwrap();
             cfg.set_enabled(m, enabled);
             let _ = cfg.save();
-        }
-        if m == ModuleId::KeyboardSounds {
-            self.keyboard_sounds_enabled.store(enabled, Ordering::Relaxed);
-        }
+            cfg.clone()
+        };
+        self.sync_runtime_flags(&snapshot);
         Ok(ModuleStatus {
             id: m.id().to_string(),
             name: m.display_name().to_string(),
@@ -266,12 +391,14 @@ impl SuperiorMacEngine {
         let parsed = SuperiorMacConfig::from_toml_str(raw)?;
         parsed.save()?;
         *self.config.write().unwrap() = parsed.clone();
+        self.sync_runtime_flags(&parsed);
         Ok(parsed)
     }
 
     pub fn update_config(&self, cfg: SuperiorMacConfig) -> Result<SuperiorMacConfig> {
         cfg.save()?;
         *self.config.write().unwrap() = cfg.clone();
+        self.sync_runtime_flags(&cfg);
         Ok(cfg)
     }
 

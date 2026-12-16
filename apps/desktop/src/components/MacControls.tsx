@@ -163,18 +163,27 @@ export function NotchHubPill({
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: hub.timer.active ? "#ff9f0a" : "#30d158",
-                boxShadow: hub.timer.active ? "0 0 8px #ff9f0a" : "0 0 8px #30d158",
-              }}
-            />
+            {hub.now_playing?.artwork_data_url ? (
+              <img
+                src={hub.now_playing.artwork_data_url}
+                alt=""
+                style={{ width: 18, height: 18, borderRadius: 4, objectFit: "cover", flexShrink: 0 }}
+              />
+            ) : (
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  background: hub.timer.active ? "#ff9f0a" : "#30d158",
+                  boxShadow: hub.timer.active ? "0 0 8px #ff9f0a" : "0 0 8px #30d158",
+                  flexShrink: 0,
+                }}
+              />
+            )}
             <span style={{ fontSize: 12, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
               {hub.now_playing
-                ? `${hub.now_playing.title} — ${hub.now_playing.artist}`
+                ? `${hub.now_playing.title}${hub.now_playing.artist ? ` — ${hub.now_playing.artist}` : ""}`
                 : "Notch Hub · Ready"}
             </span>
           </div>

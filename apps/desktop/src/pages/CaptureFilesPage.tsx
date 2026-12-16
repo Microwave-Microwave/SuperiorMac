@@ -81,7 +81,7 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
     <div className="mac-page-max">
       <div className="mac-section-header">Screenshots, Offline Apple Vision OCR & Screen Recorder</div>
       <div className="mac-grid-2">
-        <div className="mac-card">
+        <div className="mac-card" data-module-anchor="screenshots_ocr">
           <div className="mac-row">
             <div>
               <div className="mac-row-label">Native macOS Capture</div>
@@ -163,7 +163,7 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
           </div>
         </div>
 
-        <div className="mac-card">
+        <div className="mac-card" data-module-anchor="screen_recorder">
           <div className="mac-row">
             <div>
               <div className="mac-row-label">Hardware Screen Recorder</div>
@@ -214,7 +214,7 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
       </div>
 
       <div className="mac-section-header">Color Picker (HEX / RGB / HSL / OKLCH) & WCAG 2.1 Contrast Auditor</div>
-      <div className="mac-card mac-card-pad">
+      <div className="mac-card mac-card-pad" data-module-anchor="screen_tools">
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
@@ -333,7 +333,7 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
       </div>
 
       <div className="mac-section-header">File Converter & Compression (Rust image / zstd / zip + VideoToolbox ffmpeg)</div>
-      <div className="mac-card">
+      <div className="mac-card" data-module-anchor="file_converter">
         <div className="mac-row">
           <input
             className="mac-input"
@@ -423,7 +423,7 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
         </button>
       </div>
 
-      <div className="mac-card">
+      <div className="mac-card" data-module-anchor="disk_cleanup">
         {diskReport ? (
           <>
             <div className="mac-row" style={{ background: "var(--mac-recessed)" }}>

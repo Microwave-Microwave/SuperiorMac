@@ -1,12 +1,16 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 
-const COMPACT_W: f64 = 320.0;
-const COMPACT_H: f64 = 38.0;
-const EXPANDED_W: f64 = 540.0;
-const EXPANDED_H: f64 = 220.0;
+// Fixed transparent overlay canvas for Notch Hub — NEVER resized during hover/expand (zero jank!)
+const NOTCH_CANVAS_W: f64 = 580.0;
+const NOTCH_CANVAS_H: f64 = 250.0;
+
+static NOTCH_VISIBLE: AtomicBool = AtomicBool::new(false);
+static SPOTLIGHT_VISIBLE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
 fn set_macos_overlay_props(window: &WebviewWindow, level: isize, ignores_mouse: bool, shadow: bool) {
@@ -17,11 +21,24 @@ fn set_macos_overlay_props(window: &WebviewWindow, level: isize, ignores_mouse: 
         ns_win.setLevel(level);
         ns_win.setHasShadow(shadow);
         ns_win.setIgnoresMouseEvents(ignores_mouse);
+        // Critical: NEVER disappear when user Cmd-Tabs / Alt-Tabs or activates another app!
+        ns_win.setHidesOnDeactivate(false);
+        ns_win.setCanHide(false);
         ns_win.setCollectionBehavior(
             NSWindowCollectionBehavior::CanJoinAllSpaces
                 | NSWindowCollectionBehavior::Stationary
-                | NSWindowCollectionBehavior::FullScreenAuxiliary,
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::IgnoresCycle,
         );
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn set_ignores_mouse_macos(window: &WebviewWindow, ignores: bool) {
+    use objc2_app_kit::NSWindow;
+    if let Ok(ns_win_ptr) = window.ns_window() {
+        let ns_win = unsafe { &*(ns_win_ptr as *const NSWindow) };
+        ns_win.setIgnoresMouseEvents(ignores);
     }
 }
 
@@ -42,7 +59,7 @@ fn screen_logical_size(window: &WebviewWindow) -> (f64, f64) {
             monitor.size().height as f64 / scale,
         );
     }
-    (1440.0, 900.0)
+    (1470.0, 956.0)
 }
 
 fn position_top_center(window: &WebviewWindow, width: f64, height: f64) {
@@ -52,33 +69,41 @@ fn position_top_center(window: &WebviewWindow, width: f64, height: f64) {
     let _ = window.set_position(LogicalPosition::new(x, 0.0));
 }
 
-// --- 1. Floating Notch Hub (anchored at top-center over physical MacBook notch) ---
+// --- 1. Liquid-Smooth Zero-Resize Floating Notch Hub ---
 
 pub fn ensure_notch_window(app: &AppHandle, show: bool) -> Result<(), String> {
     let window = if let Some(existing) = app.get_webview_window("notch") {
         existing
     } else {
-        let w = WebviewWindowBuilder::new(app, "notch", WebviewUrl::App("index.html?view=notch".into()))
-            .title("SuperiorMac Notch Hub")
-            .inner_size(COMPACT_W, COMPACT_H)
-            .decorations(false)
-            .transparent(true)
-            .always_on_top(true)
-            .resizable(false)
-            .skip_taskbar(true)
-            .shadow(false)
-            .visible(false)
-            .build()
-            .map_err(|e| e.to_string())?;
+        let w = WebviewWindowBuilder::new(
+            app,
+            "notch",
+            WebviewUrl::App("index.html?view=notch".into()),
+        )
+        .title("SuperiorMac Notch Hub")
+        .inner_size(NOTCH_CANVAS_W, NOTCH_CANVAS_H)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .shadow(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
 
+        // Start click-through so transparent area below collapsed notch NEVER blocks clicks
         #[cfg(target_os = "macos")]
-        set_macos_overlay_props(&w, 27, false, false);
-        position_top_center(&w, COMPACT_W, COMPACT_H);
+        set_macos_overlay_props(&w, 27, true, false);
+        position_top_center(&w, NOTCH_CANVAS_W, NOTCH_CANVAS_H);
         w
     };
 
+    NOTCH_VISIBLE.store(show, Ordering::Relaxed);
     if show {
-        position_top_center(&window, COMPACT_W, COMPACT_H);
+        #[cfg(target_os = "macos")]
+        set_macos_overlay_props(&window, 27, true, false);
+        position_top_center(&window, NOTCH_CANVAS_W, NOTCH_CANVAS_H);
         let _ = window.show();
         #[cfg(target_os = "macos")]
         order_front_macos(&window);
@@ -88,13 +113,103 @@ pub fn ensure_notch_window(app: &AppHandle, show: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Starts the 60Hz native macOS cursor tracker for:
+/// (a) butter-smooth zero-resize Notch Hub hover expansion + click-through pass-through,
+/// (b) live click-through Cursor Spotlight tracking.
+pub fn start_overlay_cursor_loop(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut expanded = false;
+        let mut left_since: Option<Instant> = None;
+        let mut collapse_clickthrough_at: Option<Instant> = None;
+        let mut last_spot_pos: (i32, i32) = (-1, -1);
+
+        loop {
+            let notch_on = NOTCH_VISIBLE.load(Ordering::Relaxed);
+            let spot_on = SPOTLIGHT_VISIBLE.load(Ordering::Relaxed);
+
+            if !notch_on && !spot_on {
+                std::thread::sleep(Duration::from_millis(120));
+                continue;
+            }
+
+            let (mx, my) = sm_macos::events::get_mouse_location();
+
+            // A. Smooth Notch Hub hit-testing with zero window resize (AppKit calls dispatched to main thread)
+            if notch_on {
+                if let Some(w) = app.get_webview_window("notch") {
+                    let (sw, _) = screen_logical_size(&w);
+                    let cx = sw / 2.0;
+
+                    if !expanded {
+                        // Compact notch hit zone: center ±162px, top 38px
+                        let in_notch = (mx - cx).abs() <= 162.0 && my <= 38.0;
+                        if in_notch {
+                            expanded = true;
+                            left_since = None;
+                            collapse_clickthrough_at = None;
+                            let app_mt = app.clone();
+                            let _ = app.run_on_main_thread(move || {
+                                if let Some(win) = app_mt.get_webview_window("notch") {
+                                    #[cfg(target_os = "macos")]
+                                    {
+                                        set_ignores_mouse_macos(&win, false);
+                                        order_front_macos(&win);
+                                    }
+                                    let _ = win.emit("notch:expanded", true);
+                                }
+                            });
+                        } else if let Some(t) = collapse_clickthrough_at {
+                            if t.elapsed() >= Duration::from_millis(260) {
+                                collapse_clickthrough_at = None;
+                                let app_mt = app.clone();
+                                let _ = app.run_on_main_thread(move || {
+                                    if let Some(win) = app_mt.get_webview_window("notch") {
+                                        #[cfg(target_os = "macos")]
+                                        set_ignores_mouse_macos(&win, true);
+                                    }
+                                });
+                            }
+                        }
+                    } else {
+                        // Expanded card hit zone with generous grace margin
+                        let in_expanded = (mx - cx).abs() <= 286.0 && my <= 236.0;
+                        if in_expanded {
+                            left_since = None;
+                        } else {
+                            let started = left_since.get_or_insert_with(Instant::now);
+                            if started.elapsed() >= Duration::from_millis(300) {
+                                expanded = false;
+                                left_since = None;
+                                collapse_clickthrough_at = Some(Instant::now());
+                                let _ = w.emit("notch:expanded", false);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // B. Live Cursor Spotlight tracking
+            if spot_on {
+                let ix = mx.round() as i32;
+                let iy = my.round() as i32;
+                if (ix - last_spot_pos.0).abs() >= 1 || (iy - last_spot_pos.1).abs() >= 1 {
+                    last_spot_pos = (ix, iy);
+                    if let Some(w) = app.get_webview_window("cursor_spotlight") {
+                        let _ = w.emit("spotlight:pos", (ix, iy));
+                    }
+                }
+            }
+
+            std::thread::sleep(Duration::from_millis(16)); // 60Hz smooth response
+        }
+    });
+}
+
 pub fn set_notch_expanded(app: &AppHandle, expanded: bool) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("notch") {
-        if expanded {
-            position_top_center(&window, EXPANDED_W, EXPANDED_H);
-        } else {
-            position_top_center(&window, COMPACT_W, COMPACT_H);
-        }
+        #[cfg(target_os = "macos")]
+        set_ignores_mouse_macos(&window, !expanded);
+        let _ = window.emit("notch:expanded", expanded);
     }
     Ok(())
 }
@@ -104,10 +219,8 @@ pub fn set_notch_visible(app: &AppHandle, visible: bool) -> Result<bool, String>
     Ok(visible)
 }
 
-pub fn is_notch_visible(app: &AppHandle) -> bool {
-    app.get_webview_window("notch")
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false)
+pub fn is_notch_visible(_app: &AppHandle) -> bool {
+    NOTCH_VISIBLE.load(Ordering::Relaxed)
 }
 
 // --- 2. Global Floating Command Bar (summoned over ANY app via Option+Space) ---
@@ -150,6 +263,8 @@ pub fn toggle_command_bar(app: &AppHandle) -> Result<bool, String> {
     } else {
         let _ = window.show();
         let _ = window.set_focus();
+        #[cfg(target_os = "macos")]
+        order_front_macos(&window);
         let _ = window.emit("command_bar:focus", ());
         Ok(true)
     }
@@ -161,7 +276,7 @@ pub fn hide_command_bar(app: &AppHandle) {
     }
 }
 
-// --- 3. Floating Widget Dock (bottom-center translucent widget bar above macOS Dock) ---
+// --- 3. Floating Widget Dock ---
 
 pub fn set_widget_dock_visible(app: &AppHandle, visible: bool) -> Result<bool, String> {
     let window = if let Some(existing) = app.get_webview_window("widget_dock") {
@@ -197,13 +312,15 @@ pub fn set_widget_dock_visible(app: &AppHandle, visible: bool) -> Result<bool, S
 
     if visible {
         let _ = window.show();
+        #[cfg(target_os = "macos")]
+        order_front_macos(&window);
     } else {
         let _ = window.hide();
     }
     Ok(visible)
 }
 
-// --- 4. Floating File Shelf (right-edge always-on-top translucent drop tray) ---
+// --- 4. Floating File Shelf ---
 
 pub fn set_file_shelf_visible(app: &AppHandle, visible: bool) -> Result<bool, String> {
     let window = if let Some(existing) = app.get_webview_window("file_shelf") {
@@ -239,6 +356,8 @@ pub fn set_file_shelf_visible(app: &AppHandle, visible: bool) -> Result<bool, St
 
     if visible {
         let _ = window.show();
+        #[cfg(target_os = "macos")]
+        order_front_macos(&window);
     } else {
         let _ = window.hide();
     }
@@ -279,16 +398,63 @@ pub fn set_dimming_shade(app: &AppHandle, pct: u8) -> Result<u8, String> {
         let _ = w.set_position(LogicalPosition::new(0.0, 0.0));
         let _ = w.set_size(LogicalSize::new(sw, sh));
         #[cfg(target_os = "macos")]
-        set_macos_overlay_props(&w, 1000, true, false); // click-through!
+        set_macos_overlay_props(&w, 1000, true, false);
         w
     };
 
     let _ = window.show();
+    #[cfg(target_os = "macos")]
+    order_front_macos(&window);
     let _ = window.emit("dimming:update", clamped);
     Ok(clamped)
 }
 
-// --- 6. Real Fullscreen Keyboard Clean Mode Overlay ---
+// --- 6. Real Click-Through Cursor Spotlight Overlay ---
+
+pub fn set_cursor_spotlight(app: &AppHandle, active: bool, radius: u16) -> Result<bool, String> {
+    SPOTLIGHT_VISIBLE.store(active, Ordering::Relaxed);
+    if !active {
+        if let Some(w) = app.get_webview_window("cursor_spotlight") {
+            let _ = w.hide();
+        }
+        return Ok(false);
+    }
+
+    let window = if let Some(existing) = app.get_webview_window("cursor_spotlight") {
+        existing
+    } else {
+        let w = WebviewWindowBuilder::new(
+            app,
+            "cursor_spotlight",
+            WebviewUrl::App(format!("index.html?view=cursor_spotlight&r={}", radius).into()),
+        )
+        .title("SuperiorMac Cursor Spotlight")
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .shadow(false)
+        .visible(false)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+        let (sw, sh) = screen_logical_size(&w);
+        let _ = w.set_position(LogicalPosition::new(0.0, 0.0));
+        let _ = w.set_size(LogicalSize::new(sw, sh));
+        #[cfg(target_os = "macos")]
+        set_macos_overlay_props(&w, 999, true, false);
+        w
+    };
+
+    let _ = window.show();
+    #[cfg(target_os = "macos")]
+    order_front_macos(&window);
+    let _ = window.emit("spotlight:radius", radius);
+    Ok(true)
+}
+
+// --- 7. Real Fullscreen Keyboard Clean Mode Overlay ---
 
 pub fn set_clean_mode_overlay(app: &AppHandle, active: bool) -> Result<bool, String> {
     if !active {
@@ -327,5 +493,7 @@ pub fn set_clean_mode_overlay(app: &AppHandle, active: bool) -> Result<bool, Str
 
     let _ = window.show();
     let _ = window.set_focus();
+    #[cfg(target_os = "macos")]
+    order_front_macos(&window);
     Ok(true)
 }

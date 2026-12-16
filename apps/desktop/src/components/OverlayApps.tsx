@@ -351,6 +351,57 @@ export function DimmingShadeOverlayApp({ initialPct }: { initialPct: number }) {
   );
 }
 
+export function CursorSpotlightOverlayApp({ initialRadius }: { initialRadius: number }) {
+  const [pos, setPos] = useState<[number, number]>([735, 478]);
+  const [radius, setRadius] = useState(initialRadius || 140);
+
+  useEffect(() => {
+    const u1 = listen<[number, number]>("spotlight:pos", (ev) => {
+      if (Array.isArray(ev.payload) && ev.payload.length === 2) {
+        setPos(ev.payload);
+      }
+    });
+    const u2 = listen<number>("spotlight:radius", (ev) => {
+      if (typeof ev.payload === "number" && ev.payload > 20) {
+        setRadius(ev.payload);
+      }
+    });
+    return () => {
+      u1.then((fn) => fn()).catch(() => {});
+      u2.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
+
+  const [x, y] = pos;
+  const inner = Math.max(40, radius);
+
+  return (
+    <div
+      style={{
+        width: "100vw",
+        height: "100vh",
+        pointerEvents: "none",
+        position: "relative",
+        background: `radial-gradient(circle ${inner}px at ${x}px ${y}px, rgba(0,0,0,0) 0%, rgba(0,0,0,0) 76%, rgba(0,0,0,0.62) 100%)`,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          left: x - inner,
+          top: y - inner,
+          width: inner * 2,
+          height: inner * 2,
+          borderRadius: "50%",
+          border: "1.5px solid rgba(255, 255, 255, 0.32)",
+          boxShadow: "0 0 24px rgba(10, 132, 255, 0.35)",
+          pointerEvents: "none",
+        }}
+      />
+    </div>
+  );
+}
+
 export function FullscreenCleanModeApp() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

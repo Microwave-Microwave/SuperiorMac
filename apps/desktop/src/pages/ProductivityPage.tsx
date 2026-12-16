@@ -19,11 +19,13 @@ import type { ClipboardEntry, QuickNote, ShelfItem, SuperiorMacConfig, TextSnipp
 export function ProductivityPage({
   config,
   onUpdateConfig,
+  onOpenCommandBar,
   onToast,
   onRefreshHub,
 }: {
   config: SuperiorMacConfig | null;
   onUpdateConfig: (updater: (prev: SuperiorMacConfig) => SuperiorMacConfig, toastMsg?: string) => void;
+  onOpenCommandBar: () => void;
   onToast: (msg: string) => void;
   onRefreshHub: () => void;
 }) {
@@ -55,15 +57,15 @@ export function ProductivityPage({
 
   return (
     <div className="mac-page-max">
-      <div className="mac-section-header">Notch Hub — Live Floating MacBook Notch Overlay</div>
-      <div className="mac-card">
+      <div className="mac-section-header">Notch Hub, Widget Dock & Command Bar</div>
+      <div className="mac-card" data-module-anchor="notch_hub">
         <div className="mac-row">
           <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
             <MacToolIcon id="notch_hub" size={32} />
             <div>
               <div className="mac-row-label">Show Floating Notch Hub at Top of Screen</div>
               <div className="mac-row-sub">
-                Anchors to your MacBook’s physical notch. Move your cursor to the top-center notch to expand Music, Timers, Quick Notes, Keep Awake & Shield from any app.
+                Anchors to your MacBook’s physical notch & stays visible across Alt-Tab / Spaces. Hover the top-center notch to smoothly expand Music, Timers, Quick Notes, Keep Awake & Shield.
               </div>
             </div>
           </div>
@@ -109,25 +111,61 @@ export function ProductivityPage({
             }
           />
         </div>
-        <div className="mac-row">
-          <div>
-            <div className="mac-row-label">Widget Dock Edge Peek</div>
-            <div className="mac-row-sub">Show quick notes, clipboard & live battery above the macOS Dock.</div>
+        <div className="mac-row" data-module-anchor="widget_dock">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <MacToolIcon id="widget_dock" size={28} />
+            <div>
+              <div className="mac-row-label">Floating Widget Dock Overlay</div>
+              <div className="mac-row-sub">Translucent live CPU, RAM & battery strip floating above the macOS Dock.</div>
+            </div>
           </div>
-          <MacSwitch
-            checked={Boolean(config?.notch_hub.show_drop_shelf)}
-            onChange={(v) =>
-              onUpdateConfig(
-                (c) => ({ ...c, notch_hub: { ...c.notch_hub, show_drop_shelf: v } }),
-                "Saved Widget Dock preference"
-              )
-            }
-          />
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              type="button"
+              className="mac-btn subtle"
+              onClick={async () => {
+                await api.setWidgetDockVisible(true);
+                onToast("Shown Floating Widget Dock");
+              }}
+            >
+              Show Dock
+            </button>
+            <MacSwitch
+              checked={Boolean(config?.notch_hub.show_drop_shelf)}
+              onChange={(v) => {
+                api.setWidgetDockVisible(v).catch(() => {});
+                onUpdateConfig(
+                  (c) => ({ ...c, notch_hub: { ...c.notch_hub, show_drop_shelf: v } }),
+                  `Widget Dock ${v ? "shown" : "hidden"}`
+                );
+              }}
+            />
+          </div>
+        </div>
+        <div className="mac-row" data-module-anchor="command_bar">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <MacToolIcon id="command_bar" size={28} />
+            <div>
+              <div className="mac-row-label">Global Command Bar</div>
+              <div className="mac-row-sub">
+                Summon over any app with <kbd className="mac-kbd">⌥ Space</kbd> (or <kbd className="mac-kbd">⌘ K</kbd> inside SuperiorMac) to launch apps, run actions, evaluate math & search clipboard.
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="mac-btn primary"
+            onClick={() => {
+              api.toggleFloatingCommandBar().catch(() => onOpenCommandBar());
+            }}
+          >
+            Open Command Bar
+          </button>
         </div>
       </div>
 
       <div className="mac-section-header">Clipboard History</div>
-      <div className="mac-card">
+      <div className="mac-card" data-module-anchor="clipboard_history">
         <div className="mac-row">
           <div style={{ position: "relative", flex: 1 }}>
             <Search
@@ -244,8 +282,8 @@ export function ProductivityPage({
         </div>
       </div>
 
-      <div className="mac-section-header">App Shortcuts (Instant App Launcher Bindings)</div>
-      <div className="mac-card">
+      <div className="mac-section-header">App Shortcuts (Live System-Wide App Launcher Bindings)</div>
+      <div className="mac-card" data-module-anchor="app_shortcuts">
         <div className="mac-row">
           <div style={{ display: "flex", gap: 8, flex: 1 }}>
             <input
@@ -327,9 +365,9 @@ export function ProductivityPage({
       </div>
 
       <div className="mac-section-header">
-        Text Snippets (Supports {"{{date}}"}, {"{{time}}"}, {"{{uuid}}"}, {"{{clipboard}}"})
+        Text Snippets (Auto-Expands Globally as You Type · {"{{date}}"}, {"{{time}}"}, {"{{uuid}}"}, {"{{clipboard}}"})
       </div>
-      <div className="mac-card">
+      <div className="mac-card" data-module-anchor="text_snippets">
         <div className="mac-card-pad" style={{ borderBottom: "1px solid var(--mac-border)" }}>
           <div style={{ display: "grid", gridTemplateColumns: "120px 160px 1fr auto", gap: 8 }}>
             <input className="mac-input mono" placeholder=";keyword" value={kw} onChange={(e) => setKw(e.target.value)} />
@@ -400,7 +438,7 @@ export function ProductivityPage({
       <div className="mac-grid-2">
         <div>
           <div className="mac-section-header" style={{ marginBottom: 8 }}>File Shelf (Temporary Parking Tray)</div>
-          <div className="mac-card">
+          <div className="mac-card" data-module-anchor="file_shelf">
             <div className="mac-row">
               <input
                 className="mac-input"

@@ -160,6 +160,13 @@ export interface AudioDevice {
   sample_rate: number | null;
 }
 
+export interface AppAudioEntry {
+  app_name: string;
+  volume: number;
+  supports_volume: boolean;
+  is_playing: boolean;
+}
+
 export interface VolumeState {
   output_volume: number;
   output_muted: boolean;
@@ -175,6 +182,7 @@ export interface NowPlayingInfo {
   is_playing: boolean;
   position_secs: number;
   duration_secs: number;
+  artwork_data_url?: string | null;
 }
 
 export interface TimerState {
