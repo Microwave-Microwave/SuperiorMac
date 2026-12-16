@@ -25,11 +25,13 @@ pub enum KeyKind {
     Space,
     Enter,
     Backspace,
+    MouseClick,
 }
 
 impl KeyKind {
     pub fn from_macos_keycode(keycode: i64) -> Self {
         match keycode {
+            -1 => Self::MouseClick,
             49 => Self::Space,
             36 | 76 => Self::Enter,
             51 | 117 => Self::Backspace,
@@ -370,7 +372,18 @@ impl KeystrokeAudioPlayer {
                         // Subtle organic pitch/gain micro-variation (±1.8%) so consecutive keys feel alive
                         let n = counter.fetch_add(1, Ordering::Relaxed);
                         let jitter = 0.985 + ((n % 7) as f32 * 0.005);
-                        let up_scale = if req.is_key_up { 0.62 } else { 1.0 };
+                        let up_scale = if req.kind == KeyKind::MouseClick {
+                            0.52
+                        } else if req.is_key_up {
+                            0.62
+                        } else {
+                            1.0
+                        };
+                        let speed = if req.kind == KeyKind::MouseClick {
+                            1.32
+                        } else {
+                            0.985 + ((n % 5) as f32 * 0.007)
+                        };
                         let gain = (req.volume.clamp(0.0, 1.0) * up_scale * jitter).clamp(0.0, 1.2);
                         let buf = SamplesBuffer::new(
                             sample.channels,
@@ -378,7 +391,7 @@ impl KeystrokeAudioPlayer {
                             (*sample.samples).clone(),
                         );
                         sink.set_volume(gain);
-                        sink.set_speed(0.985 + ((n % 5) as f32 * 0.007));
+                        sink.set_speed(speed);
                         sink.append(buf);
                         sink.detach();
                     }

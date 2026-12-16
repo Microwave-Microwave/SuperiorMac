@@ -62,6 +62,7 @@ export function SystemPowerAiPage({
   const [keepAwake, setKeepAwake] = useState<KeepAwakeState | null>(null);
   const [activeAgents, setActiveAgents] = useState<string[]>([]);
   const [aiReport, setAiReport] = useState<AiUsageReport | null>(null);
+  const [brightness, setBrightness] = useState<number | null>(null);
   const [dimming, setDimming] = useState(0);
   const [autoQuitInput, setAutoQuitInput] = useState("");
   const [activeSound, setActiveSound] = useState<string | null>(null);
@@ -75,7 +76,7 @@ export function SystemPowerAiPage({
   const chargeLimitEnabled = config?.battery.charge_limit_enabled ?? false;
 
   const load = async () => {
-    const [acc, disp, aud, appsAud, vol, ka, agents, ai, sound, p] = await Promise.all([
+    const [acc, disp, aud, appsAud, vol, ka, agents, ai, sound, p, bright] = await Promise.all([
       api.getAccessoryBatteries(),
       api.listDisplays(),
       api.listAudioDevices(),
@@ -86,6 +87,7 @@ export function SystemPowerAiPage({
       api.getAiUsage(),
       api.getFocusSound(),
       api.getPermissions(),
+      api.getDisplayBrightness().catch(() => null),
     ]);
     setAccessories(acc);
     setDisplays(disp);
@@ -97,6 +99,7 @@ export function SystemPowerAiPage({
     setAiReport(ai);
     setActiveSound(sound);
     setPerms(p);
+    setBrightness(bright);
   };
 
   useEffect(() => {
@@ -120,9 +123,18 @@ export function SystemPowerAiPage({
                 </div>
               </div>
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <span className="mac-badge green tabular">{battery?.power_watts.toFixed(2) ?? "0.00"} W</span>
               <span className="mac-badge tabular">{battery?.voltage_v.toFixed(2) ?? "0.00"} V</span>
+              {battery && battery.temperature_c > 0 && (
+                <span className="mac-badge tabular">{battery.temperature_c.toFixed(1)} °C</span>
+              )}
+              {battery?.time_remaining_min !== null && battery?.time_remaining_min !== undefined && battery.time_remaining_min > 0 && (
+                <span className="mac-badge tabular">
+                  {Math.floor(battery.time_remaining_min / 60)}h {battery.time_remaining_min % 60}m{" "}
+                  {battery.is_charging ? "to full" : "left"}
+                </span>
+              )}
               {battery?.adapter_watts && <span className="mac-badge blue tabular">{battery.adapter_watts}W USB-C PD</span>}
             </div>
           </div>
@@ -237,13 +249,49 @@ export function SystemPowerAiPage({
               </button>
             </div>
             <div className="mac-row">
-              <div className="mac-row-label">Brightness Nudge</div>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button type="button" className="mac-btn" onClick={() => api.nudgeBrightness(false).catch((e) => onToast(String(e)))}>
-                  Dim −
+              <div>
+                <div className="mac-row-label">
+                  Hardware Brightness ({brightness !== null ? `${Math.round(brightness * 100)}%` : "—"})
+                </div>
+                <div className="mac-row-sub">Direct macOS DisplayServices backlight control.</div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <button
+                  type="button"
+                  className="mac-btn subtle"
+                  style={{ padding: "4px 8px" }}
+                  onClick={async () => {
+                    await api.nudgeBrightness(false).catch((e) => onToast(String(e)));
+                    setBrightness(await api.getDisplayBrightness().catch(() => brightness));
+                  }}
+                >
+                  −
                 </button>
-                <button type="button" className="mac-btn" onClick={() => api.nudgeBrightness(true).catch((e) => onToast(String(e)))}>
-                  Bright +
+                <input
+                  id="display-hardware-brightness"
+                  name="display-hardware-brightness"
+                  type="range"
+                  className="mac-slider"
+                  style={{ width: 112 }}
+                  min={5}
+                  max={100}
+                  value={Math.round((brightness ?? 0.5) * 100)}
+                  onChange={async (e) => {
+                    const lvl = Number(e.target.value) / 100;
+                    setBrightness(lvl);
+                    await api.setDisplayBrightness(lvl).catch(() => {});
+                  }}
+                />
+                <button
+                  type="button"
+                  className="mac-btn subtle"
+                  style={{ padding: "4px 8px" }}
+                  onClick={async () => {
+                    await api.nudgeBrightness(true).catch((e) => onToast(String(e)));
+                    setBrightness(await api.getDisplayBrightness().catch(() => brightness));
+                  }}
+                >
+                  +
                 </button>
               </div>
             </div>
@@ -313,14 +361,14 @@ export function SystemPowerAiPage({
                 <MicOff size={12} /> Mute Mic
               </button>
             </div>
-            <div className="mac-row">
+            <div className="mac-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 9 }}>
               <div>
-                <div className="mac-row-label">Focus Soundscapes (Continuous Rust DSP)</div>
+                <div className="mac-row-label">Focus Soundscapes (Stereo Rust DSP)</div>
                 <div className="mac-row-sub">
-                  {activeSound ? `Playing ${activeSound.replace("_", " ")} continuously` : "Click to start continuous ambient audio."}
+                  {activeSound ? `Playing ${activeSound.replace("_", " ")} continuously` : "Select an ambient soundscape for deep focus."}
                 </div>
               </div>
-              <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
                 {[
                   ["brown_noise", "Brown"],
                   ["pink_noise", "Pink"],
@@ -341,7 +389,7 @@ export function SystemPowerAiPage({
                         onToast(next ? `Playing stereo ${label} soundscape` : "Stopped focus sound");
                       }}
                     >
-                      {playing ? `Stop ${label}` : label}
+                      {playing ? `Stop` : label}
                     </button>
                   );
                 })}

@@ -12,7 +12,7 @@ import {
   Trash2,
   Video,
 } from "lucide-react";
-import { api, formatBytes } from "../api";
+import { api, formatBytes, formatDuration } from "../api";
 import { MacSwitch } from "../components/MacControls";
 import type {
   ColorEntry,
@@ -27,6 +27,7 @@ import type {
 
 export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }) {
   const [ocrPath, setOcrPath] = useState("");
+  const [ocrThumb, setOcrThumb] = useState<string | null>(null);
   const [ocrOutput, setOcrOutput] = useState("");
   const [ocrBusy, setOcrBusy] = useState(false);
 
@@ -35,7 +36,10 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
     output_path: null,
     started_at: null,
   });
+  const [recElapsed, setRecElapsed] = useState(0);
+  const [lastRecordingPath, setLastRecordingPath] = useState<string | null>(null);
   const [recAudio, setRecAudio] = useState(true);
+  const [clearingCat, setClearingCat] = useState<string | null>(null);
 
   const [fgColor, setFgColor] = useState("#007AFF");
   const [bgColor, setBgColor] = useState("#FFFFFF");
@@ -58,6 +62,37 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
     api.listColors().then(setSavedColors);
     api.listConversionPresets().then(setPresets);
   }, []);
+
+  useEffect(() => {
+    if (!recording.active || !recording.started_at) {
+      setRecElapsed(0);
+      return;
+    }
+    const startMs = new Date(recording.started_at).getTime();
+    const tick = () => setRecElapsed(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [recording.active, recording.started_at]);
+
+  useEffect(() => {
+    if (!ocrPath.trim()) {
+      setOcrThumb(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .readImageThumbnail(ocrPath.trim())
+      .then((url) => {
+        if (!cancelled) setOcrThumb(url || null);
+      })
+      .catch(() => {
+        if (!cancelled) setOcrThumb(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ocrPath]);
 
   useEffect(() => {
     api
@@ -165,6 +200,62 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
                 <ScanText size={13} /> {ocrBusy ? "Reading..." : "OCR"}
               </button>
             </div>
+            {ocrThumb && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: 8,
+                  borderRadius: 9,
+                  background: "var(--mac-recessed)",
+                  border: "1px solid var(--mac-border)",
+                }}
+              >
+                <img
+                  src={ocrThumb}
+                  alt="Captured screenshot preview"
+                  style={{
+                    width: 84,
+                    height: 54,
+                    borderRadius: 6,
+                    objectFit: "cover",
+                    border: "0.5px solid var(--mac-border-strong)",
+                    flexShrink: 0,
+                  }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    {ocrPath.split("/").pop()}
+                  </div>
+                  <div style={{ display: "flex", gap: 5, marginTop: 5, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="mac-btn subtle"
+                      style={{ minHeight: 24, padding: "2px 8px", fontSize: 11 }}
+                      onClick={async () => {
+                        try {
+                          await api.copyImageToClipboard(ocrPath.trim());
+                          onToast("Copied image to clipboard");
+                        } catch (e) {
+                          onToast(String(e));
+                        }
+                      }}
+                    >
+                      <Copy size={11} /> Copy Image
+                    </button>
+                    <button
+                      type="button"
+                      className="mac-btn subtle"
+                      style={{ minHeight: 24, padding: "2px 8px", fontSize: 11 }}
+                      onClick={() => api.revealFile(ocrPath.trim())}
+                    >
+                      <FolderOpen size={11} /> Reveal
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
             {ocrOutput && (
               <textarea
                 id="ocr-output-text"
@@ -181,7 +272,14 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
         <div className="mac-card" data-module-anchor="screen_recorder">
           <div className="mac-row">
             <div>
-              <div className="mac-row-label">Hardware Screen Recorder</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <div className="mac-row-label">Hardware Screen Recorder</div>
+                {recording.active && (
+                  <span className="mac-badge red tabular">
+                    <span className="rec-dot" /> REC {formatDuration(recElapsed)}
+                  </span>
+                )}
+              </div>
               <div className="mac-row-sub">
                 {recording.active
                   ? `Recording → ${recording.output_path}`
@@ -195,6 +293,7 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
                 onClick={async () => {
                   const st = await api.stopRecording();
                   setRecording(st);
+                  if (st.output_path) setLastRecordingPath(st.output_path);
                   onToast("Finalized screen recording");
                 }}
               >
@@ -222,9 +321,47 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
             <div className="mac-row-label">Include System / Mic Audio</div>
             <MacSwitch checked={recAudio} onChange={setRecAudio} ariaLabel="Include audio in recording" />
           </div>
-          <div className="mac-card-pad" style={{ fontSize: 11.5, color: "var(--mac-text-secondary)", lineHeight: 1.5 }}>
-            Uses Apple’s native hardware encoder (<code className="mono">screencapture -v</code>) with clean SIGINT finalization so the <code className="mono">.mov</code> output is immediately playable and ready for File Converter → MP4 or Palette GIF.
-          </div>
+          {lastRecordingPath && !recording.active ? (
+            <div className="mac-row" style={{ background: "var(--mac-green-soft)" }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="mac-row-label" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  Saved: {lastRecordingPath.split("/").pop()}
+                </div>
+                <div className="mac-row-sub">Ready to share or convert via VideoToolbox.</div>
+              </div>
+              <div style={{ display: "flex", gap: 5 }}>
+                <button
+                  type="button"
+                  className="mac-btn subtle"
+                  onClick={() => {
+                    setConvInput(lastRecordingPath);
+                    setConvFormat("mp4");
+                    onToast("Loaded recording into File Converter → .mp4");
+                  }}
+                >
+                  To MP4
+                </button>
+                <button
+                  type="button"
+                  className="mac-btn subtle"
+                  onClick={() => {
+                    setConvInput(lastRecordingPath);
+                    setConvFormat("gif");
+                    onToast("Loaded recording into File Converter → .gif");
+                  }}
+                >
+                  To GIF
+                </button>
+                <button type="button" className="mac-btn" onClick={() => api.revealFile(lastRecordingPath)}>
+                  Reveal
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mac-card-pad" style={{ fontSize: 11.5, color: "var(--mac-text-secondary)", lineHeight: 1.5 }}>
+              Uses Apple’s native hardware encoder (<code className="mono">screencapture -v</code>) with clean SIGINT finalization so the <code className="mono">.mov</code> output is immediately playable and ready for File Converter → MP4 or Palette GIF.
+            </div>
+          )}
         </div>
       </div>
 
@@ -465,7 +602,7 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
 
         <div className="mac-card-pad">
           <div className="mac-grid-3">
-            {presets.slice(0, 6).map((p) => (
+            {presets.map((p) => (
               <button
                 key={p.id}
                 type="button"
@@ -512,27 +649,67 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
                 {formatBytes(diskReport.total_reclaimable_bytes)}
               </span>
             </div>
-            {diskReport.categories.map((c) => (
-              <div key={c.id} className="mac-row">
-                <div style={{ flex: 1 }}>
+            {diskReport.categories.map((c) => {
+              const pct =
+                diskReport.total_reclaimable_bytes > 0
+                  ? Math.min(100, Math.round((c.size_bytes / diskReport.total_reclaimable_bytes) * 100))
+                  : 0;
+              return (
+                <div key={c.id} className="mac-row">
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span className="mac-row-label">{c.name}</span>
+                      {c.safe_to_clear && <span className="mac-badge green">Safe</span>}
+                      {c.file_count > 0 && (
+                        <span className="tabular" style={{ fontSize: 10.5, color: "var(--mac-text-tertiary)" }}>
+                          {c.file_count.toLocaleString()} files
+                        </span>
+                      )}
+                    </div>
+                    <div className="mac-row-sub">
+                      {c.description} · <span className="mono">{c.path}</span>
+                    </div>
+                    {c.size_bytes > 0 && (
+                      <div className="mac-progress-bar" style={{ marginTop: 6, maxWidth: 260, height: 4 }}>
+                        <div
+                          className="mac-progress-fill"
+                          style={{ width: `${Math.max(3, pct)}%`, background: c.safe_to_clear ? "var(--mac-blue)" : "var(--mac-orange)" }}
+                        />
+                      </div>
+                    )}
+                  </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span className="mac-row-label">{c.name}</span>
-                    {c.safe_to_clear && <span className="mac-badge green">Safe</span>}
-                  </div>
-                  <div className="mac-row-sub">
-                    {c.description} · <span className="mono">{c.path}</span>
+                    <span className="tabular" style={{ fontWeight: 600 }}>
+                      {formatBytes(c.size_bytes)}
+                    </span>
+                    <button type="button" className="mac-btn subtle" onClick={() => api.revealFile(c.path)}>
+                      Reveal
+                    </button>
+                    {c.safe_to_clear && c.size_bytes > 0 && (
+                      <button
+                        type="button"
+                        className="mac-btn danger"
+                        disabled={clearingCat === c.id}
+                        onClick={async () => {
+                          setClearingCat(c.id);
+                          try {
+                            const moved = await api.clearCacheCategory(c.id);
+                            onToast(`Moved ${moved} ${c.name} entries safely to Trash`);
+                            await runDiskScan();
+                          } catch (e) {
+                            onToast(String(e));
+                          } finally {
+                            setClearingCat(null);
+                          }
+                        }}
+                      >
+                        <Trash2 size={11} /> {clearingCat === c.id ? "Clearing..." : "Trash"}
+                      </button>
+                    )}
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span className="tabular" style={{ fontWeight: 600 }}>
-                    {formatBytes(c.size_bytes)}
-                  </span>
-                  <button type="button" className="mac-btn subtle" onClick={() => api.revealFile(c.path)}>
-                    Reveal
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </>
         ) : (
           <div style={{ padding: 20, textAlign: "center", color: "var(--mac-text-secondary)" }}>

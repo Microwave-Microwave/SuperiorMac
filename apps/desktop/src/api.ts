@@ -446,6 +446,7 @@ export const api = {
   addShelfFile: (path: string) => call<ShelfItem>("add_shelf_file", { path }),
   removeShelfItem: (id: string) => call<void>("remove_shelf_item", { id }, () => undefined),
   revealFile: (path: string) => call<void>("reveal_file", { path }, () => undefined),
+  zipShelfItems: () => call<string>("zip_shelf_items", undefined, () => "~/Desktop/SuperiorMac_Shelf.zip"),
 
   listSwitchProfiles: () =>
     call<SwitchProfile[]>("list_switch_profiles", undefined, () => [
@@ -486,6 +487,8 @@ export const api = {
   findDiskDuplicates: (path: string, minBytes: number) =>
     call<DuplicateGroup[]>("find_disk_duplicates", { path, minBytes }, () => []),
   trashPath: (path: string) => call<void>("trash_path", { path }, () => undefined),
+  clearCacheCategory: (categoryId: string) =>
+    call<number>("clear_cache_category", { categoryId }, () => 3),
 
   listConversionPresets: () =>
     call<ConversionPreset[]>("list_conversion_presets", undefined, () => [
@@ -499,6 +502,10 @@ export const api = {
 
   captureScreenshot: (mode: string) => call<string>("capture_screenshot", { mode }),
   runOcr: (imagePath: string) => call<string>("run_ocr", { imagePath }),
+  readImageThumbnail: (imagePath: string) =>
+    call<string>("read_image_thumbnail", { imagePath }, () => ""),
+  copyImageToClipboard: (imagePath: string) =>
+    call<void>("copy_image_to_clipboard", { imagePath }, () => undefined),
   startRecording: (includeAudio: boolean) => call<RecordingState>("start_recording", { includeAudio }),
   stopRecording: () => call<RecordingState>("stop_recording", undefined, () => ({ active: false, output_path: null, started_at: null })),
   getRecordingState: () => call<RecordingState>("get_recording_state", undefined, () => ({ active: false, output_path: null, started_at: null })),
@@ -526,6 +533,9 @@ export const api = {
     ]),
   toggleDarkMode: () => call<boolean>("toggle_dark_mode", undefined, () => true),
   nudgeBrightness: (up: boolean) => call<void>("nudge_brightness", { up }, () => undefined),
+  getDisplayBrightness: () => call<number | null>("get_display_brightness", undefined, () => 0.62),
+  setDisplayBrightness: (level: number) =>
+    call<number>("set_display_brightness", { level }, () => level),
   setDisplayDimming: (pct: number) => call<number>("set_display_dimming", { pct }, () => pct),
 
   listAudioDevices: () =>

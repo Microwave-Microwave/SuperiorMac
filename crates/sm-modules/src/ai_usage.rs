@@ -1,3 +1,4 @@
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
@@ -101,7 +102,6 @@ fn scan_claude_code(home: &std::path::Path) -> AiToolUsage {
 fn scan_codex(home: &std::path::Path) -> AiToolUsage {
     let codex_dir = home.join(".codex");
     let installed = codex_dir.exists();
-    let mut sessions = 0usize;
     let mut messages = 0usize;
 
     let history = codex_dir.join("history.jsonl");
@@ -109,26 +109,74 @@ fn scan_codex(home: &std::path::Path) -> AiToolUsage {
         messages = BufReader::new(file).lines().count();
     }
     let sessions_dir = codex_dir.join("sessions");
-    if sessions_dir.exists() {
-        sessions = WalkDir::new(&sessions_dir)
-            .max_depth(4)
+    let session_files: Vec<PathBuf> = if sessions_dir.exists() {
+        WalkDir::new(&sessions_dir)
+            .max_depth(5)
             .into_iter()
             .flatten()
-            .filter(|e| e.file_type().is_file())
-            .count();
-    }
+            .filter(|e| {
+                e.file_type().is_file()
+                    && e.path().extension().and_then(|x| x.to_str()) == Some("jsonl")
+            })
+            .map(|e| e.into_path())
+            .collect()
+    } else {
+        Vec::new()
+    };
+
+    let sessions = session_files.len();
+    let (in_tok, out_tok, cache_tok, tok_msgs): (u64, u64, u64, usize) = session_files
+        .par_iter()
+        .map(|path| {
+            let mut i = 0u64;
+            let mut o = 0u64;
+            let mut c = 0u64;
+            let mut m = 0usize;
+            if let Ok(file) = File::open(path) {
+                let reader = BufReader::new(file);
+                for line in reader.lines().take(2500).flatten() {
+                    if !line.contains("\"input_tokens\"") {
+                        continue;
+                    }
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(&line) {
+                        let usage = val
+                            .get("payload")
+                            .and_then(|p| p.get("usage"))
+                            .or_else(|| val.get("usage"));
+                        if let Some(u) = usage {
+                            m += 1;
+                            i += u.get("input_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                            o += u.get("output_tokens").and_then(|v| v.as_u64()).unwrap_or(0);
+                            c += u
+                                .get("cached_input_tokens")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0);
+                        }
+                    }
+                }
+            }
+            (i, o, c, m)
+        })
+        .reduce(
+            || (0, 0, 0, 0),
+            |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2, a.3 + b.3),
+        );
+
+    let uncached_in = in_tok.saturating_sub(cache_tok);
+    let est_cost = (uncached_in as f64 * 2.0 + cache_tok as f64 * 0.50 + out_tok as f64 * 8.0)
+        / 1_000_000.0;
 
     AiToolUsage {
         tool: "OpenAI Codex".into(),
         installed,
         session_count: sessions,
-        message_count: messages,
-        input_tokens: 0,
-        output_tokens: 0,
-        cache_read_tokens: 0,
-        estimated_cost_usd: 0.0,
+        message_count: messages.max(tok_msgs),
+        input_tokens: uncached_in,
+        output_tokens: out_tok,
+        cache_read_tokens: cache_tok,
+        estimated_cost_usd: (est_cost * 100.0).round() / 100.0,
         status_note: if installed {
-            "Counted locally from ~/.codex (offline).".into()
+            "Counted locally from ~/.codex/sessions (offline).".into()
         } else {
             "Not detected on this Mac.".into()
         },

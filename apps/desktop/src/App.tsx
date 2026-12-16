@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Command, Moon, Search, Sun } from "lucide-react";
 import { api, isTauriRuntime } from "./api";
 import { CleanModeOverlay, CommandBarModal } from "./components/MacControls";
@@ -188,6 +189,19 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // Listen for global hotkey deep-navigation events (e.g. ⌘⇧V -> Clipboard History)
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const unlistenPromise = listen<[string, string]>("app:navigate", (ev) => {
+      if (Array.isArray(ev.payload) && ev.payload.length === 2) {
+        navigateToModule(ev.payload[0], ev.payload[1]);
+      }
+    });
+    return () => {
+      unlistenPromise.then((fn) => fn()).catch(() => {});
+    };
+  }, [navigateToModule]);
 
   const persistConfig = useCallback(
     async (updater: (prev: SuperiorMacConfig) => SuperiorMacConfig, toastMsg?: string) => {

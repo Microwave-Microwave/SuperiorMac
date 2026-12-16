@@ -108,6 +108,9 @@ impl SuperiorMacEngine {
         let default_w = config.window_manager.scrolling_default_width_pct;
         let event_flags = sm_macos::events::EventTapFlags {
             keyboard_sounds: Arc::new(AtomicBool::new(config.is_enabled(ModuleId::KeyboardSounds))),
+            mouse_click_sounds: Arc::new(AtomicBool::new(
+                config.keyboard_sounds.include_mouse_clicks,
+            )),
             text_snippets: Arc::new(AtomicBool::new(config.is_enabled(ModuleId::TextSnippets))),
             smooth_mouse_scroll: Arc::new(AtomicBool::new(
                 config.is_enabled(ModuleId::MouseCursor) && config.input.smooth_mouse_scroll,
@@ -156,6 +159,9 @@ impl SuperiorMacEngine {
         self.event_flags
             .keyboard_sounds
             .store(cfg.is_enabled(ModuleId::KeyboardSounds), Ordering::Relaxed);
+        self.event_flags
+            .mouse_click_sounds
+            .store(cfg.keyboard_sounds.include_mouse_clicks, Ordering::Relaxed);
         self.event_flags
             .text_snippets
             .store(cfg.is_enabled(ModuleId::TextSnippets), Ordering::Relaxed);
@@ -870,6 +876,67 @@ impl SuperiorMacEngine {
         sm_macos::capture::recognize_text_vision(path, languages)
     }
 
+    /// Generates a lightweight JPEG thumbnail data URL (`data:image/jpeg;base64,...`) for instant preview.
+    pub fn read_image_thumbnail_data_url(&self, path: &Path) -> Result<String> {
+        let img = image::open(path)?;
+        let thumb = img.thumbnail(640, 400);
+        let mut buf = std::io::Cursor::new(Vec::new());
+        thumb.write_to(&mut buf, image::ImageFormat::Jpeg)?;
+        let b64 = encode_base64(&buf.into_inner());
+        Ok(format!("data:image/jpeg;base64,{}", b64))
+    }
+
+    /// Copies an image file directly onto the macOS system pasteboard (PNG format).
+    pub fn copy_image_to_clipboard(&self, path: &Path) -> Result<()> {
+        let abs = std::fs::canonicalize(path)?;
+        let safe = abs.to_string_lossy().replace('"', "\\\"");
+        sm_macos::run_osascript(&format!(
+            "set the clipboard to (read (POSIX file \"{}\") as «class PNGf»)",
+            safe
+        ))?;
+        Ok(())
+    }
+
+    /// Zips all currently parked File Shelf items into a timestamped archive on ~/Desktop.
+    pub fn zip_shelf_items(&self) -> Result<String> {
+        use std::io::{Read, Write};
+        let items = self.storage.list_shelf_items()?;
+        if items.is_empty() {
+            anyhow::bail!("No files parked on the File Shelf");
+        }
+        let desktop = dirs::desktop_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(|| PathBuf::from("/tmp"));
+        let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+        let out_path = desktop.join(format!("SuperiorMac_Shelf_{}.zip", ts));
+        let file = std::fs::File::create(&out_path)?;
+        let mut zip = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+
+        let mut added = 0usize;
+        for item in items {
+            let p = PathBuf::from(&item.path);
+            if p.is_file() {
+                if let Ok(mut src) = std::fs::File::open(&p) {
+                    let mut buf = Vec::new();
+                    if src.read_to_end(&mut buf).is_ok()
+                        && zip.start_file(&item.name, options).is_ok()
+                        && zip.write_all(&buf).is_ok()
+                    {
+                        added += 1;
+                    }
+                }
+            }
+        }
+        zip.finish()?;
+        if added == 0 {
+            let _ = std::fs::remove_file(&out_path);
+            anyhow::bail!("No readable files found on the File Shelf");
+        }
+        Ok(out_path.to_string_lossy().to_string())
+    }
+
     pub fn start_recording(&self, include_audio: bool) -> Result<RecordingState> {
         let mut guard = self.recording_child.lock().unwrap();
         if let Some((_, ref st)) = *guard {
@@ -1084,6 +1151,22 @@ fn module_description(m: ModuleId) -> &'static str {
         ModuleId::AiUsage => "Offline-first token, session & cost tracker for Claude Code, Codex, Gemini & Cursor.",
         ModuleId::ConfigMcp => "Dotfiles-ready config.toml live editor, CLI & 11-tool JSON-RPC 2.0 MCP server.",
     }
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
 }
 
 #[cfg(test)]

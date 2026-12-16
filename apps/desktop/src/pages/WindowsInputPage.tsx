@@ -57,10 +57,13 @@ export function WindowsInputPage({
   const [tapActive, setTapActive] = useState(false);
   const [mtActive, setMtActive] = useState(false);
   const [sandboxText, setSandboxText] = useState("");
+  const [winQuery, setWinQuery] = useState("");
 
   const selectedSwitch = config?.keyboard_sounds.profile ?? "nk_cream";
   const volume = config?.keyboard_sounds.volume ?? 0.65;
   const playKeyUp = config?.keyboard_sounds.play_key_up ?? true;
+  const includeMouseClicks = config?.keyboard_sounds.include_mouse_clicks ?? false;
+  const windowGapPx = config?.window_manager.gap_px ?? 8;
   const customKeyPath = config?.keyboard_sounds.custom_sound_path ?? null;
   const customSpacePath = config?.keyboard_sounds.custom_spacebar_path ?? null;
   const spotlightRadius = config?.input.cursor_spotlight_radius ?? 140;
@@ -163,6 +166,50 @@ export function WindowsInputPage({
             </button>
           ))}
         </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            marginTop: 12,
+            paddingTop: 10,
+            borderTop: "1px solid var(--mac-border)",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11.5, color: "var(--mac-text-secondary)" }}>Global hotkeys:</span>
+            <kbd className="mac-kbd">⌃⌥←/→/↑/↓</kbd>
+            <kbd className="mac-kbd">⌃⌥↵ Max</kbd>
+            <kbd className="mac-kbd">⌃⌥C Center</kbd>
+            <kbd className="mac-kbd">⌃⌥Z Undo</kbd>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 11.5, color: "var(--mac-text-secondary)" }}>Window Gap</span>
+            <input
+              id="window-manager-gap"
+              name="window-manager-gap"
+              type="range"
+              className="mac-slider"
+              style={{ width: 96 }}
+              min={0}
+              max={24}
+              step={2}
+              value={windowGapPx}
+              onChange={(e) => {
+                const gap = Number(e.target.value);
+                onUpdateConfig((c) => ({
+                  ...c,
+                  window_manager: { ...c.window_manager, gap_px: gap },
+                }));
+              }}
+            />
+            <span className="tabular" style={{ fontSize: 11.5, width: 34, fontWeight: 600 }}>
+              {windowGapPx}px
+            </span>
+          </div>
+        </div>
       </div>
 
       <div className="mac-card">
@@ -208,13 +255,31 @@ export function WindowsInputPage({
 
         <div className="mac-row" data-module-anchor="window_switcher">
           <div className="mac-row-label">Window Switcher — Open Windows ({windows.length})</div>
-          <button type="button" className="mac-btn subtle" onClick={refreshWindows}>
-            <RefreshCw size={12} /> Refresh
-          </button>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input
+              id="window-switcher-filter"
+              name="window-switcher-filter"
+              className="mac-input"
+              style={{ width: 190, height: 28, padding: "0 9px" }}
+              placeholder="Filter windows..."
+              value={winQuery}
+              onChange={(e) => setWinQuery(e.target.value)}
+            />
+            <button type="button" className="mac-btn subtle" onClick={refreshWindows}>
+              <RefreshCw size={12} /> Refresh
+            </button>
+          </div>
         </div>
 
         <div style={{ maxHeight: 200, overflowY: "auto" }}>
-          {windows.map((w) => (
+          {windows
+            .filter(
+              (w) =>
+                !winQuery ||
+                w.app_name.toLowerCase().includes(winQuery.toLowerCase()) ||
+                w.title.toLowerCase().includes(winQuery.toLowerCase())
+            )
+            .map((w) => (
             <div key={`${w.pid}-${w.app_name}`} className="mac-row" style={{ padding: "8px 16px" }}>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -492,6 +557,22 @@ export function WindowsInputPage({
               onUpdateConfig(
                 (c) => ({ ...c, keyboard_sounds: { ...c.keyboard_sounds, play_key_up: v } }),
                 `Key-up release sound ${v ? "on" : "off"}`
+              )
+            }
+          />
+        </div>
+
+        <div className="mac-row">
+          <div>
+            <div className="mac-row-label">Tactile Mouse Click Sounds</div>
+            <div className="mac-row-sub">Play a crisp micro-switch click on left and right mouse clicks.</div>
+          </div>
+          <MacSwitch
+            checked={includeMouseClicks}
+            onChange={(v) =>
+              onUpdateConfig(
+                (c) => ({ ...c, keyboard_sounds: { ...c.keyboard_sounds, include_mouse_clicks: v } }),
+                `Mouse click sounds ${v ? "on" : "off"}`
               )
             }
           />

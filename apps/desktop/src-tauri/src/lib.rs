@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Manager,
+    AppHandle, Emitter, Manager,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -149,11 +149,33 @@ pub fn run() {
                         return;
                     }
 
+                    if shortcut.matches(Modifiers::SUPER | Modifiers::SHIFT, Code::KeyV)
+                        && cfg.is_enabled(ModuleId::ClipboardHistory)
+                    {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                            let _ = w.emit("app:navigate", ("productivity", "clipboard_history"));
+                        }
+                        return;
+                    }
+
                     if cfg.is_enabled(ModuleId::WindowManager) {
+                        if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyZ) {
+                            let eng = Arc::clone(&shortcut_engine);
+                            std::thread::spawn(move || {
+                                let _ = eng.undo_window_snap();
+                            });
+                            return;
+                        }
                         let layout = if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::ArrowLeft) {
                             Some("left_half")
                         } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::ArrowRight) {
                             Some("right_half")
+                        } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::ArrowUp) {
+                            Some("top_half")
+                        } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::ArrowDown) {
+                            Some("bottom_half")
                         } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Enter) {
                             Some("maximize")
                         } else if shortcut.matches(Modifiers::CONTROL | Modifiers::ALT, Code::KeyC) {
@@ -212,6 +234,10 @@ pub fn run() {
             let gs = app.global_shortcut();
             let _ = gs.register(Shortcut::new(Some(Modifiers::ALT), Code::Space));
             let _ = gs.register(Shortcut::new(
+                Some(Modifiers::SUPER | Modifiers::SHIFT),
+                Code::KeyV,
+            ));
+            let _ = gs.register(Shortcut::new(
                 Some(Modifiers::CONTROL | Modifiers::ALT),
                 Code::ArrowLeft,
             ));
@@ -221,11 +247,23 @@ pub fn run() {
             ));
             let _ = gs.register(Shortcut::new(
                 Some(Modifiers::CONTROL | Modifiers::ALT),
+                Code::ArrowUp,
+            ));
+            let _ = gs.register(Shortcut::new(
+                Some(Modifiers::CONTROL | Modifiers::ALT),
+                Code::ArrowDown,
+            ));
+            let _ = gs.register(Shortcut::new(
+                Some(Modifiers::CONTROL | Modifiers::ALT),
                 Code::Enter,
             ));
             let _ = gs.register(Shortcut::new(
                 Some(Modifiers::CONTROL | Modifiers::ALT),
                 Code::KeyC,
+            ));
+            let _ = gs.register(Shortcut::new(
+                Some(Modifiers::CONTROL | Modifiers::ALT),
+                Code::KeyZ,
             ));
             sync_app_shortcuts(app.handle(), &cfg);
 
@@ -409,6 +447,7 @@ pub fn run() {
             commands::add_shelf_file,
             commands::remove_shelf_item,
             commands::reveal_file,
+            commands::zip_shelf_items,
             commands::list_switch_profiles,
             commands::preview_keystroke,
             commands::import_custom_key_sound,
@@ -420,10 +459,13 @@ pub fn run() {
             commands::scan_disk_cleanup,
             commands::find_disk_duplicates,
             commands::trash_path,
+            commands::clear_cache_category,
             commands::list_conversion_presets,
             commands::convert_file_cmd,
             commands::capture_screenshot,
             commands::run_ocr,
+            commands::read_image_thumbnail,
+            commands::copy_image_to_clipboard,
             commands::start_recording,
             commands::stop_recording,
             commands::get_recording_state,
@@ -436,6 +478,8 @@ pub fn run() {
             commands::list_displays,
             commands::toggle_dark_mode,
             commands::nudge_brightness,
+            commands::get_display_brightness,
+            commands::set_display_brightness,
             commands::set_display_dimming,
             commands::list_audio_devices,
             commands::set_default_audio_device,

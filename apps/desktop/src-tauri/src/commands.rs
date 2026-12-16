@@ -443,6 +443,12 @@ pub fn reveal_file(path: String) -> Result<(), String> {
     sm_macos::system::reveal_in_finder(Path::new(&path)).map_err(err_str)
 }
 
+#[tauri::command]
+pub async fn zip_shelf_items(state: State<'_, AppState>) -> Result<String, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || engine.zip_shelf_items().map_err(err_str)).await?
+}
+
 // --- Keyboard & Focus Sounds ---
 
 #[tauri::command]
@@ -551,6 +557,14 @@ pub async fn trash_path(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn clear_cache_category(category_id: String) -> Result<usize, String> {
+    run_blocking(move || {
+        sm_modules::disk_cleanup::clear_safe_category_to_trash(&category_id).map_err(err_str)
+    })
+    .await?
+}
+
+#[tauri::command]
 pub fn list_conversion_presets() -> Vec<ConversionPreset> {
     sm_modules::file_converter::built_in_presets()
 }
@@ -587,6 +601,34 @@ pub async fn capture_screenshot(
 pub async fn run_ocr(state: State<'_, AppState>, image_path: String) -> Result<String, String> {
     let engine = Arc::clone(&state.engine);
     run_blocking(move || engine.ocr_file(Path::new(&image_path), &[]).map_err(err_str)).await?
+}
+
+#[tauri::command]
+pub async fn read_image_thumbnail(
+    state: State<'_, AppState>,
+    image_path: String,
+) -> Result<String, String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || {
+        engine
+            .read_image_thumbnail_data_url(Path::new(&image_path))
+            .map_err(err_str)
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn copy_image_to_clipboard(
+    state: State<'_, AppState>,
+    image_path: String,
+) -> Result<(), String> {
+    let engine = Arc::clone(&state.engine);
+    run_blocking(move || {
+        engine
+            .copy_image_to_clipboard(Path::new(&image_path))
+            .map_err(err_str)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -667,6 +709,16 @@ pub async fn toggle_dark_mode() -> Result<bool, String> {
 #[tauri::command]
 pub async fn nudge_brightness(up: bool) -> Result<(), String> {
     run_blocking(move || sm_macos::displays::nudge_brightness(up).map_err(err_str)).await?
+}
+
+#[tauri::command]
+pub async fn get_display_brightness() -> Result<Option<f32>, String> {
+    run_blocking(sm_macos::displays::get_display_brightness).await
+}
+
+#[tauri::command]
+pub async fn set_display_brightness(level: f32) -> Result<f32, String> {
+    run_blocking(move || sm_macos::displays::set_display_brightness(level).map_err(err_str)).await?
 }
 
 #[tauri::command]

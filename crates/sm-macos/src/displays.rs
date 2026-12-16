@@ -72,8 +72,95 @@ pub fn list_displays() -> Result<Vec<DisplayInfo>> {
     Ok(out)
 }
 
-/// Adjusts built-in display brightness step via macOS system key events (no private entitlement required).
+/// Reads built-in display hardware brightness (0.0..=1.0) via macOS `DisplayServices.framework`.
+pub fn get_display_brightness() -> Option<f32> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, c_void, CString};
+
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGMainDisplayID() -> u32;
+        }
+        extern "C" {
+            fn dlopen(filename: *const c_char, flag: i32) -> *mut c_void;
+            fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        }
+
+        const RTLD_NOW: i32 = 2;
+        unsafe {
+            let path = CString::new(
+                "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices",
+            )
+            .ok()?;
+            let handle = dlopen(path.as_ptr(), RTLD_NOW);
+            if handle.is_null() {
+                return None;
+            }
+            let sym = CString::new("DisplayServicesGetBrightness").ok()?;
+            let ptr = dlsym(handle, sym.as_ptr());
+            if ptr.is_null() {
+                return None;
+            }
+            let get_fn: extern "C" fn(u32, *mut f32) -> i32 = std::mem::transmute(ptr);
+            let mut val: f32 = -1.0;
+            if get_fn(CGMainDisplayID(), &mut val) == 0 && (0.0..=1.0).contains(&val) {
+                return Some(val);
+            }
+        }
+        None
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// Sets built-in display hardware brightness smoothly (0.0..=1.0) via `DisplayServices.framework`.
+pub fn set_display_brightness(level: f32) -> Result<f32> {
+    let clamped = level.clamp(0.02, 1.0);
+    #[cfg(target_os = "macos")]
+    {
+        use std::ffi::{c_char, c_void, CString};
+
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGMainDisplayID() -> u32;
+        }
+        extern "C" {
+            fn dlopen(filename: *const c_char, flag: i32) -> *mut c_void;
+            fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        }
+
+        const RTLD_NOW: i32 = 2;
+        unsafe {
+            let path = CString::new(
+                "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices",
+            )?;
+            let handle = dlopen(path.as_ptr(), RTLD_NOW);
+            if !handle.is_null() {
+                let sym = CString::new("DisplayServicesSetBrightness")?;
+                let ptr = dlsym(handle, sym.as_ptr());
+                if !ptr.is_null() {
+                    let set_fn: extern "C" fn(u32, f32) -> i32 = std::mem::transmute(ptr);
+                    if set_fn(CGMainDisplayID(), clamped) == 0 {
+                        return Ok(clamped);
+                    }
+                }
+            }
+        }
+    }
+    Ok(clamped)
+}
+
+/// Adjusts built-in display brightness step smoothly via native DisplayServices (fallback to System Events).
 pub fn nudge_brightness(up: bool) -> Result<()> {
+    if let Some(cur) = get_display_brightness() {
+        let next = if up { cur + 0.0625 } else { cur - 0.0625 };
+        if set_display_brightness(next).is_ok() {
+            return Ok(());
+        }
+    }
     let key_code = if up { 144 } else { 145 };
     crate::run_osascript(&format!(
         "tell application \"System Events\" to key code {}",

@@ -272,6 +272,43 @@ pub fn safe_trash_path(path: &Path) -> Result<()> {
     sm_macos::system::move_to_trash(path)
 }
 
+/// Safely moves top-level entries inside an approved cache category to macOS Trash.
+pub fn clear_safe_category_to_trash(category_id: &str) -> Result<usize> {
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
+    let dir = match category_id {
+        "user_caches" => home.join("Library/Caches"),
+        "user_logs" => home.join("Library/Logs"),
+        "xcode_derived" => home.join("Library/Developer/Xcode/DerivedData"),
+        "homebrew_cache" => home.join("Library/Caches/Homebrew"),
+        "npm_cache" => home.join(".npm/_cacache"),
+        "cargo_cache" => home.join(".cargo/registry/cache"),
+        "pip_cache" => home.join("Library/Caches/pip"),
+        _ => return Err(anyhow!("Category '{}' is not eligible for one-click clearing", category_id)),
+    };
+    if !dir.exists() {
+        return Ok(0);
+    }
+    let mut moved = 0usize;
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for entry in rd.flatten() {
+            let p = entry.path();
+            // Never touch SuperiorMac's own files or Apple protected paths
+            if is_protected_path(&p)
+                || p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|s| s.to_lowercase().contains("superiormac"))
+                    .unwrap_or(false)
+            {
+                continue;
+            }
+            if sm_macos::system::move_to_trash(&p).is_ok() {
+                moved += 1;
+            }
+        }
+    }
+    Ok(moved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

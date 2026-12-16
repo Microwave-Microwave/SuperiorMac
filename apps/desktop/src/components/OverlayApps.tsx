@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
+  Archive,
   BatteryCharging,
   BatteryFull,
   Calculator,
@@ -9,13 +11,22 @@ import {
   Cpu,
   FileText,
   FolderOpen,
+  Pause,
+  Play,
+  Plus,
   Search,
   Sparkles,
   Trash2,
   X,
 } from "lucide-react";
-import { api, formatBytes } from "../api";
-import type { BatteryStatus, CommandBarResult, ShelfItem, SystemSnapshot } from "../types";
+import { api, formatBytes, isTauriRuntime } from "../api";
+import type {
+  BatteryStatus,
+  CommandBarResult,
+  NotchHubSnapshot,
+  ShelfItem,
+  SystemSnapshot,
+} from "../types";
 
 export function FloatingCommandBarApp() {
   const [query, setQuery] = useState("");
@@ -180,16 +191,20 @@ export function FloatingCommandBarApp() {
 export function WidgetDockOverlayApp() {
   const [sys, setSys] = useState<SystemSnapshot | null>(null);
   const [batt, setBatt] = useState<BatteryStatus | null>(null);
+  const [hub, setHub] = useState<NotchHubSnapshot | null>(null);
 
   useEffect(() => {
     const load = async () => {
       setSys(await api.getSystemSnapshot().catch(() => null));
       setBatt(await api.getBatteryStatus().catch(() => null));
+      setHub(await api.getNotchHub().catch(() => null));
     };
     load();
-    const id = window.setInterval(load, 3000);
+    const id = window.setInterval(load, 2500);
     return () => window.clearInterval(id);
   }, []);
+
+  const np = hub?.now_playing ?? null;
 
   return (
     <div style={{ width: "100vw", height: "100vh", padding: 6, background: "transparent" }}>
@@ -199,36 +214,61 @@ export function WidgetDockOverlayApp() {
           height: "100%",
           borderRadius: 18,
           background: "rgba(24, 24, 28, 0.88)",
-          backdropFilter: "blur(24px)",
+          backdropFilter: "blur(26px) saturate(180%)",
           color: "#f5f5f7",
           border: "0.5px solid rgba(255,255,255,0.16)",
-          boxShadow: "0 12px 32px rgba(0,0,0,0.4)",
-          padding: "0 16px",
+          boxShadow: "0 14px 36px rgba(0,0,0,0.44), inset 0 0.5px 0 rgba(255,255,255,0.12)",
+          padding: "0 14px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 14,
+          gap: 12,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }} className="tabular">
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <Cpu size={14} color="#0a84ff" />
-            <span style={{ fontSize: 12, fontWeight: 600 }}>CPU {sys?.cpu_usage_pct.toFixed(0) ?? 0}%</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }} className="tabular">
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11.5, fontWeight: 600 }}>
+              <Cpu size={13} color="#6ec1ff" />
+              <span>CPU {sys?.cpu_usage_pct.toFixed(0) ?? 0}%</span>
+            </div>
+            <div style={{ width: 62, height: 3, borderRadius: 99, background: "rgba(255,255,255,0.15)", overflow: "hidden" }}>
+              <div style={{ width: `${Math.min(100, sys?.cpu_usage_pct ?? 0)}%`, height: "100%", background: "#0a84ff" }} />
+            </div>
           </div>
-          <div style={{ fontSize: 12, color: "#a1a1a6" }}>
-            RAM {sys?.memory_used_gb.toFixed(1) ?? 0}/{sys?.memory_total_gb.toFixed(0) ?? 0}G
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+            <div style={{ fontSize: 11.5, color: "#d1d1d6", fontWeight: 550 }}>
+              RAM {sys?.memory_used_gb.toFixed(1) ?? 0}G
+            </div>
+            <div style={{ width: 62, height: 3, borderRadius: 99, background: "rgba(255,255,255,0.15)", overflow: "hidden" }}>
+              <div style={{ width: `${Math.min(100, sys?.memory_pct ?? 0)}%`, height: "100%", background: "#bf5af2" }} />
+            </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12 }}>
-            {batt?.is_charging ? <BatteryCharging size={14} color="#30d158" /> : <BatteryFull size={14} />}
+
+          <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11.5 }}>
+            {batt?.is_charging ? <BatteryCharging size={13} color="#65e883" /> : <BatteryFull size={13} />}
             <span>{batt?.percent ?? 100}%</span>
           </div>
+
+          {np && (
+            <button
+              type="button"
+              className="notch-btn"
+              style={{ maxWidth: 155, overflow: "hidden" }}
+              onClick={() => api.mediaControl("play_pause")}
+            >
+              {np.is_playing ? <Pause size={11} /> : <Play size={11} />}
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{np.title}</span>
+            </button>
+          )}
         </div>
-        <div style={{ display: "flex", gap: 6 }}>
+
+        <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>
           <button type="button" className="notch-btn" onClick={() => api.toggleFloatingCommandBar()}>
-            ⌘K Bar
+            ⌥Space
           </button>
           <button type="button" className="notch-btn" onClick={() => api.showMainWindow()}>
-            Open
+            App
           </button>
           <button
             type="button"
@@ -246,6 +286,7 @@ export function WidgetDockOverlayApp() {
 
 export function FileShelfOverlayApp() {
   const [items, setItems] = useState<ShelfItem[]>([]);
+  const [dropActive, setDropActive] = useState(false);
 
   const load = async () => {
     setItems(await api.listShelfItems().catch(() => []));
@@ -257,16 +298,39 @@ export function FileShelfOverlayApp() {
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    const unlistenPromise = getCurrentWebview().onDragDropEvent(async (event) => {
+      if (cancelled) return;
+      if (event.payload.type === "over" || event.payload.type === "enter") {
+        setDropActive(true);
+      } else if (event.payload.type === "drop") {
+        setDropActive(false);
+        for (const p of event.payload.paths) {
+          await api.addShelfFile(p).catch(() => {});
+        }
+        load();
+      } else {
+        setDropActive(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+      unlistenPromise.then((fn) => fn()).catch(() => {});
+    };
+  }, []);
+
   return (
     <div style={{ width: "100vw", height: "100vh", padding: 6, background: "transparent" }}>
       <div
         style={{
           height: "100%",
           borderRadius: 16,
-          background: "rgba(24, 24, 28, 0.9)",
+          background: "rgba(24, 24, 28, 0.92)",
           color: "#f5f5f7",
-          border: "0.5px solid rgba(255,255,255,0.16)",
-          boxShadow: "0 14px 36px rgba(0,0,0,0.42)",
+          border: dropActive ? "1.5px solid #0a84ff" : "0.5px solid rgba(255,255,255,0.16)",
+          boxShadow: "0 14px 36px rgba(0,0,0,0.44)",
           display: "flex",
           flexDirection: "column",
           overflow: "hidden",
@@ -283,14 +347,43 @@ export function FileShelfOverlayApp() {
           }}
         >
           <span style={{ fontSize: 12, fontWeight: 650 }}>File Shelf ({items.length})</span>
-          <button type="button" className="notch-btn" onClick={() => api.setFileShelfVisible(false)}>
-            <X size={11} />
-          </button>
+          <div style={{ display: "flex", gap: 4 }}>
+            {items.length > 0 && (
+              <button
+                type="button"
+                className="notch-btn active-blue"
+                title="Zip all parked files to Desktop"
+                onClick={async () => {
+                  const zipPath = await api.zipShelfItems().catch(() => null);
+                  if (zipPath) api.revealFile(zipPath).catch(() => {});
+                }}
+              >
+                <Archive size={11} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="notch-btn"
+              title="Add file"
+              onClick={async () => {
+                const picked = await api.pickFileDialog("Park file on File Shelf", [], false);
+                if (picked) {
+                  await api.addShelfFile(picked).catch(() => {});
+                  load();
+                }
+              }}
+            >
+              <Plus size={11} />
+            </button>
+            <button type="button" className="notch-btn" onClick={() => api.setFileShelfVisible(false)}>
+              <X size={11} />
+            </button>
+          </div>
         </div>
         <div style={{ flex: 1, overflowY: "auto", padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
           {items.length === 0 ? (
-            <div style={{ padding: 20, textAlign: "center", fontSize: 11.5, color: "#8e8e93" }}>
-              Park files from SuperiorMac to keep them pinned on top of your workspace.
+            <div style={{ padding: 20, textAlign: "center", fontSize: 11.5, color: "#a1a1a6", lineHeight: 1.5 }}>
+              Drag & drop files from Finder right here, or click <strong>+</strong> to park files above your workspace.
             </div>
           ) : (
             items.map((item) => (
@@ -303,14 +396,14 @@ export function FileShelfOverlayApp() {
                   gap: 6,
                   padding: "7px 8px",
                   borderRadius: 8,
-                  background: "rgba(255,255,255,0.07)",
+                  background: "rgba(255,255,255,0.08)",
                 }}
               >
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontSize: 11.5, fontWeight: 550, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                     {item.name}
                   </div>
-                  <div style={{ fontSize: 10, color: "#8e8e93" }} className="tabular">
+                  <div style={{ fontSize: 10, color: "#a1a1a6" }} className="tabular">
                     {formatBytes(item.size_bytes)}
                   </div>
                 </div>

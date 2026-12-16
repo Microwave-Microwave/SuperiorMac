@@ -6,8 +6,8 @@ use tauri::{
 };
 
 // Fixed transparent overlay canvas for Notch Hub — NEVER resized during hover/expand (zero jank!)
-const NOTCH_CANVAS_W: f64 = 580.0;
-const NOTCH_CANVAS_H: f64 = 250.0;
+const NOTCH_CANVAS_W: f64 = 600.0;
+const NOTCH_CANVAS_H: f64 = 270.0;
 
 static NOTCH_VISIBLE: AtomicBool = AtomicBool::new(false);
 static SPOTLIGHT_VISIBLE: AtomicBool = AtomicBool::new(false);
@@ -141,8 +141,8 @@ pub fn start_overlay_cursor_loop(app: AppHandle) {
                     let cx = sw / 2.0;
 
                     if !expanded {
-                        // Compact notch hit zone: center ±162px, top 38px
-                        let in_notch = (mx - cx).abs() <= 162.0 && my <= 38.0;
+                        // Compact notch hit zone: center ±172px, top 38px
+                        let in_notch = (mx - cx).abs() <= 172.0 && my <= 38.0;
                         if in_notch {
                             expanded = true;
                             left_since = None;
@@ -172,7 +172,7 @@ pub fn start_overlay_cursor_loop(app: AppHandle) {
                         }
                     } else {
                         // Expanded card hit zone with generous grace margin
-                        let in_expanded = (mx - cx).abs() <= 286.0 && my <= 236.0;
+                        let in_expanded = (mx - cx).abs() <= 294.0 && my <= 252.0;
                         if in_expanded {
                             left_since = None;
                         } else {

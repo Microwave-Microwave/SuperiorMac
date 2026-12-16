@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  Archive,
   Check,
   Clipboard,
   Copy,
@@ -12,9 +13,36 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, formatBytes } from "../api";
-import { MacSwitch } from "../components/MacControls";
+import { MacSegmented, MacSwitch } from "../components/MacControls";
 import { MacToolIcon } from "../components/ToolIcons";
 import type { ClipboardEntry, QuickNote, ShelfItem, SuperiorMacConfig, TextSnippet } from "../types";
+
+function formatRelativeTime(iso: string): string {
+  const diff = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+function recordShortcutFromKeyEvent(e: React.KeyboardEvent<HTMLInputElement>): string | null {
+  if (["Meta", "Control", "Alt", "Shift"].includes(e.key)) return null;
+  let out = "";
+  if (e.ctrlKey) out += "⌃";
+  if (e.altKey) out += "⌥";
+  if (e.shiftKey) out += "⇧";
+  if (e.metaKey) out += "⌘";
+  if (!out) return null; // Require at least one modifier for a global app shortcut
+  const code = e.code;
+  let keyLabel = "";
+  if (code.startsWith("Key")) keyLabel = code.slice(3).toUpperCase();
+  else if (code.startsWith("Digit")) keyLabel = code.slice(5);
+  else if (code === "Space") keyLabel = "Space";
+  else if (code === "Enter") keyLabel = "Enter";
+  else if (e.key.length === 1) keyLabel = e.key.toUpperCase();
+  else return null;
+  return `${out}${keyLabel}`;
+}
 
 export function ProductivityPage({
   config,
@@ -31,6 +59,8 @@ export function ProductivityPage({
 }) {
   const [clips, setClips] = useState<ClipboardEntry[]>([]);
   const [clipQuery, setClipQuery] = useState("");
+  const [clipFilter, setClipFilter] = useState<"all" | "pinned" | "code" | "url" | "color">("all");
+  const [recordingKey, setRecordingKey] = useState(false);
   const [snippets, setSnippets] = useState<TextSnippet[]>([]);
   const [kw, setKw] = useState("");
   const [title, setTitle] = useState("");
@@ -164,7 +194,23 @@ export function ProductivityPage({
         </div>
       </div>
 
-      <div className="mac-section-header">Clipboard History</div>
+      <div className="mac-row-header">
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div className="mac-section-header" style={{ margin: 0 }}>Clipboard History</div>
+          <kbd className="mac-kbd">⌘⇧V</kbd>
+        </div>
+        <MacSegmented
+          value={clipFilter}
+          onChange={setClipFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "pinned", label: "Pinned" },
+            { value: "code", label: "Code" },
+            { value: "url", label: "URLs" },
+            { value: "color", label: "Colors" },
+          ]}
+        />
+      </div>
       <div className="mac-card" data-module-anchor="clipboard_history">
         <div className="mac-row">
           <div style={{ position: "relative", flex: 1 }}>
@@ -216,32 +262,63 @@ export function ProductivityPage({
           <span>Password managers (1Password, Bitwarden, KeePassXC, Apple Passwords) and concealed items are never recorded.</span>
         </div>
 
-        <div style={{ maxHeight: 240, overflowY: "auto" }}>
-          {clips.length === 0 ? (
-            <div style={{ padding: 20, textAlign: "center", color: "var(--mac-text-tertiary)" }}>
-              <Clipboard size={18} style={{ marginBottom: 4 }} />
-              <div>Copy text anywhere on your Mac and it will appear here automatically.</div>
-            </div>
-          ) : (
-            clips.map((c) => (
+        <div style={{ maxHeight: 260, overflowY: "auto" }}>
+          {(() => {
+            const visibleClips = clips.filter((c) => {
+              if (clipFilter === "pinned") return c.pinned;
+              if (clipFilter === "code") return c.content_type === "code";
+              if (clipFilter === "url") return c.content_type === "url";
+              if (clipFilter === "color") return c.content_type === "color";
+              return true;
+            });
+            if (visibleClips.length === 0) {
+              return (
+                <div style={{ padding: 20, textAlign: "center", color: "var(--mac-text-tertiary)" }}>
+                  <Clipboard size={18} style={{ marginBottom: 4 }} />
+                  <div>
+                    {clips.length === 0
+                      ? "Copy text anywhere on your Mac and it will appear here automatically."
+                      : "No clipboard items match this filter."}
+                  </div>
+                </div>
+              );
+            }
+            return visibleClips.map((c) => (
               <div key={c.id} className="mac-row" style={{ padding: "9px 16px" }}>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div
-                    className={c.content_type === "code" ? "mono" : ""}
-                    style={{
-                      fontSize: 12.5,
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                    }}
-                  >
-                    {c.content}
+                  <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                    {c.content_type === "color" && (
+                      <span
+                        style={{
+                          width: 13,
+                          height: 13,
+                          borderRadius: 4,
+                          background: c.content.trim(),
+                          border: "0.5px solid var(--mac-border-strong)",
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <div
+                      className={c.content_type === "code" || c.content_type === "color" ? "mono" : ""}
+                      style={{
+                        fontSize: 12.5,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {c.content}
+                    </div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3 }}>
                     <span className="mac-badge blue">{c.content_type}</span>
                     {c.source_app && (
                       <span style={{ fontSize: 11, color: "var(--mac-text-tertiary)" }}>{c.source_app}</span>
                     )}
+                    <span style={{ fontSize: 10.5, color: "var(--mac-text-tertiary)" }}>
+                      · {formatRelativeTime(c.created_at)}
+                    </span>
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 5 }}>
@@ -277,8 +354,8 @@ export function ProductivityPage({
                   </button>
                 </div>
               </div>
-            ))
-          )}
+            ));
+          })()}
         </div>
       </div>
 
@@ -298,10 +375,35 @@ export function ProductivityPage({
               id="app-shortcut-key"
               name="app-shortcut-key"
               className="mac-input mono"
-              style={{ width: 130 }}
-              placeholder="⌥⌘S"
+              style={{
+                width: 175,
+                borderColor: recordingKey ? "var(--mac-blue)" : undefined,
+                boxShadow: recordingKey ? "0 0 0 3px var(--mac-blue-soft)" : undefined,
+                textAlign: "center",
+              }}
+              placeholder={recordingKey ? "Press shortcut..." : "Click & press keys"}
               value={newAppKey}
-              onChange={(e) => setNewAppKey(e.target.value)}
+              readOnly
+              onFocus={() => setRecordingKey(true)}
+              onBlur={() => setRecordingKey(false)}
+              onKeyDown={(e) => {
+                e.preventDefault();
+                if (e.key === "Escape") {
+                  setRecordingKey(false);
+                  (e.target as HTMLInputElement).blur();
+                  return;
+                }
+                if (e.key === "Backspace") {
+                  setNewAppKey("");
+                  return;
+                }
+                const rec = recordShortcutFromKeyEvent(e);
+                if (rec) {
+                  setNewAppKey(rec);
+                  setRecordingKey(false);
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
             />
           </div>
           <button
@@ -443,7 +545,38 @@ export function ProductivityPage({
 
       <div className="mac-grid-2">
         <div>
-          <div className="mac-section-header" style={{ marginBottom: 8 }}>File Shelf (Temporary Parking Tray)</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <div className="mac-section-header" style={{ margin: 0 }}>File Shelf (Temporary Parking Tray)</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              {shelf.length > 0 && (
+                <button
+                  type="button"
+                  className="mac-btn subtle"
+                  onClick={async () => {
+                    try {
+                      const zipPath = await api.zipShelfItems();
+                      onToast(`Zipped ${shelf.length} files → Desktop`);
+                      api.revealFile(zipPath).catch(() => {});
+                    } catch (e) {
+                      onToast(String(e));
+                    }
+                  }}
+                >
+                  <Archive size={12} /> Zip All
+                </button>
+              )}
+              <button
+                type="button"
+                className="mac-btn subtle"
+                onClick={async () => {
+                  await api.setFileShelfVisible(true);
+                  onToast("Shown Floating File Shelf overlay");
+                }}
+              >
+                Float Shelf
+              </button>
+            </div>
+          </div>
           <div className="mac-card" data-module-anchor="file_shelf">
             <div className="mac-row">
               <input

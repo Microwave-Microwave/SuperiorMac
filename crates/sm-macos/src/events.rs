@@ -31,6 +31,8 @@ mod cg_ffi {
     pub const K_CG_SESSION_EVENT_TAP: u32 = 1;
     pub const K_CG_HEAD_INSERT_EVENT_TAP: u32 = 0;
     pub const K_CG_EVENT_TAP_OPTION_DEFAULT: u32 = 0; // Active tap (allows modifying mouse scroll)
+    pub const K_CG_EVENT_LEFT_MOUSE_DOWN: u32 = 1;
+    pub const K_CG_EVENT_RIGHT_MOUSE_DOWN: u32 = 3;
     pub const K_CG_EVENT_KEY_DOWN: u32 = 10;
     pub const K_CG_EVENT_KEY_UP: u32 = 11;
     pub const K_CG_EVENT_SCROLL_WHEEL: u32 = 22;
@@ -237,6 +239,7 @@ pub fn keycode_to_char(keycode: i64, shift: bool) -> Option<char> {
 #[derive(Clone)]
 pub struct EventTapFlags {
     pub keyboard_sounds: Arc<AtomicBool>,
+    pub mouse_click_sounds: Arc<AtomicBool>,
     pub text_snippets: Arc<AtomicBool>,
     pub smooth_mouse_scroll: Arc<AtomicBool>,
     pub reverse_mouse_scroll: Arc<AtomicBool>,
@@ -295,6 +298,15 @@ extern "C" fn event_tap_callback(
                 }
             };
             (ctx.on_key)(keycode, ch, is_up, is_repeat);
+        }
+    } else if event_type == cg_ffi::K_CG_EVENT_LEFT_MOUSE_DOWN
+        || event_type == cg_ffi::K_CG_EVENT_RIGHT_MOUSE_DOWN
+    {
+        if ctx.flags.keyboard_sounds.load(Ordering::Relaxed)
+            && ctx.flags.mouse_click_sounds.load(Ordering::Relaxed)
+        {
+            // Sentinel keycode -1 signals a mouse click sound
+            (ctx.on_key)(-1, None, false, false);
         }
     } else if event_type == cg_ffi::K_CG_EVENT_SCROLL_WHEEL {
         // Only touch stepped (non-continuous) external mouse scroll wheels; keep Apple Trackpad native!
@@ -357,7 +369,9 @@ where
                 tap_port: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()),
             });
             let ctx_ptr = Box::into_raw(ctx);
-            let mask: u64 = (1u64 << cg_ffi::K_CG_EVENT_KEY_DOWN)
+            let mask: u64 = (1u64 << cg_ffi::K_CG_EVENT_LEFT_MOUSE_DOWN)
+                | (1u64 << cg_ffi::K_CG_EVENT_RIGHT_MOUSE_DOWN)
+                | (1u64 << cg_ffi::K_CG_EVENT_KEY_DOWN)
                 | (1u64 << cg_ffi::K_CG_EVENT_KEY_UP)
                 | (1u64 << cg_ffi::K_CG_EVENT_SCROLL_WHEEL);
             let tap = unsafe {
