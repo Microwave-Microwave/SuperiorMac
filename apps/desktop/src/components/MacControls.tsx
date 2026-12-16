@@ -3,6 +3,8 @@ import {
   BatteryCharging,
   BatteryFull,
   Calculator,
+  ChevronDown,
+  ChevronUp,
   Clipboard,
   Command,
   FileText,
@@ -187,6 +189,7 @@ export function NotchHubPill({
               {hub.battery.is_charging ? <BatteryCharging size={13} color="#30d158" /> : <BatteryFull size={13} />}
               {hub.battery.percent}%
             </span>
+            {expanded ? <ChevronUp size={13} color="#8e8e93" /> : <ChevronDown size={13} color="#8e8e93" />}
           </div>
         </div>
 

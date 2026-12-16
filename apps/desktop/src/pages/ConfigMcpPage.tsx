@@ -66,7 +66,7 @@ export function ConfigMcpPage({
               Claude Code, Codex & Cursor MCP Configuration
             </div>
             <div className="mac-row-sub">
-              Exposes 11 structured JSON-RPC 2.0 tools over stdio (`superiormac mcp serve`) with destructive-action gating.
+              Exposes 11 structured JSON-RPC 2.0 tools over stdio (<code className="mono">superiormac mcp serve</code>) with destructive-action gating.
             </div>
           </div>
           <button

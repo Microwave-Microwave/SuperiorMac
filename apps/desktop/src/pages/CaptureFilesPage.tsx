@@ -12,6 +12,7 @@ import {
   Video,
 } from "lucide-react";
 import { api, formatBytes } from "../api";
+import { MacSwitch } from "../components/MacControls";
 import type {
   ColorEntry,
   ContrastReport,
@@ -204,10 +205,10 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
           </div>
           <div className="mac-row">
             <div className="mac-row-label">Include System / Mic Audio</div>
-            <input type="checkbox" checked={recAudio} onChange={(e) => setRecAudio(e.target.checked)} />
+            <MacSwitch checked={recAudio} onChange={setRecAudio} ariaLabel="Include audio in recording" />
           </div>
-          <div className="mac-card-pad" style={{ fontSize: 11.5, color: "var(--mac-text-secondary)" }}>
-            Uses Apple’s native hardware encoder (`screencapture -v`) and SIGINT finalization so the `.mov` file is immediately playable and ready for `File Converter` → MP4 or Palette GIF.
+          <div className="mac-card-pad" style={{ fontSize: 11.5, color: "var(--mac-text-secondary)", lineHeight: 1.5 }}>
+            Uses Apple’s native hardware encoder (<code className="mono">screencapture -v</code>) with clean SIGINT finalization so the <code className="mono">.mov</code> output is immediately playable and ready for File Converter → MP4 or Palette GIF.
           </div>
         </div>
       </div>
@@ -257,15 +258,25 @@ export function CaptureFilesPage({ onToast }: { onToast: (msg: string) => void }
                     key={label}
                     type="button"
                     className="mac-btn subtle"
-                    style={{ justifyContent: "space-between", height: 32 }}
+                    style={{ justifyContent: "space-between", height: 32, padding: "0 9px", gap: 6, minWidth: 0 }}
                     onClick={async () => {
                       await api.copyText(val);
                       onToast(`Copied ${val}`);
                     }}
                   >
-                    <span style={{ fontSize: 10.5, opacity: 0.65 }}>{label}</span>
-                    <span className="mono" style={{ fontSize: 11.5 }}>{val}</span>
-                    <Copy size={11} style={{ opacity: 0.6 }} />
+                    <span style={{ fontSize: 10, opacity: 0.6, flexShrink: 0 }}>{label}</span>
+                    <span
+                      className="mono"
+                      style={{
+                        fontSize: 10.5,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {val}
+                    </span>
+                    <Copy size={11} style={{ opacity: 0.55, flexShrink: 0 }} />
                   </button>
                 ))}
               </div>

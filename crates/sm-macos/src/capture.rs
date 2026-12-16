@@ -56,7 +56,7 @@ guard let image = NSImage(contentsOf: url),
 let request = VNRecognizeTextRequest()
 request.recognitionLevel = .accurate
 request.usesLanguageCorrection = true
-if args.count >= 3 && !args[2].is_empty() {
+if args.count >= 3 && !args[2].isEmpty {
     request.recognitionLanguages = args[2].split(separator: ",").map(String.init)
 }
 let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])

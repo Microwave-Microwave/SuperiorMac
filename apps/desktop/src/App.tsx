@@ -106,23 +106,23 @@ export default function App() {
   return (
     <div className="mac-shell">
       <aside className="mac-sidebar">
-        <div className="mac-sidebar-drag" data-tauri-drag-region>
-          <span className="mac-badge" style={{ fontSize: 10 }}>
-            {isTauriRuntime() ? "Native Rust" : "Preview"}
-          </span>
-        </div>
+        <div className="mac-sidebar-drag" data-tauri-drag-region />
 
         <div className="mac-brand">
           <div className="mac-brand-mark">⌘</div>
           <div>
             <div className="mac-brand-title">SuperiorMac</div>
-            <div className="mac-brand-sub">v0.1.0 · Open Source</div>
+            <div className="mac-brand-sub">
+              v0.1.0 · {isTauriRuntime() ? "Native Rust" : "Open Source"}
+            </div>
           </div>
         </div>
 
         <div className="mac-sidebar-search">
           <Search size={13} className="search-icon" />
           <input
+            id="sidebar-tool-filter"
+            name="sidebar-tool-filter"
             placeholder="Filter tools..."
             value={sidebarFilter}
             onChange={(e) => setSidebarFilter(e.target.value)}

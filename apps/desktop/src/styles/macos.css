@@ -342,7 +342,16 @@ code {
   border-radius: 11px;
   box-shadow: var(--mac-shadow-sm);
   overflow: hidden;
-  transition: border-color 140ms ease;
+  transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
+}
+
+button.mac-card:hover {
+  background: var(--mac-card-hover);
+  border-color: var(--mac-border-strong);
+}
+
+button.mac-card:active {
+  transform: scale(0.985);
 }
 
 .mac-card-pad {
