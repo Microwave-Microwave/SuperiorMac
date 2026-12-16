@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager,
+    AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
@@ -17,6 +17,72 @@ static REGISTERED_APP_SHORTCUTS: OnceLock<Mutex<Vec<Shortcut>>> = OnceLock::new(
 
 fn app_shortcut_registry() -> &'static Mutex<Vec<Shortcut>> {
     REGISTERED_APP_SHORTCUTS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+#[cfg(target_os = "macos")]
+fn activate_macos_app(window: &WebviewWindow) {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+    unsafe {
+        if let Ok(ns_win_ptr) = window.ns_window() {
+            let ns_win = &*(ns_win_ptr as *const NSWindow);
+            // Move window onto whichever macOS Space/Desktop the user is currently viewing
+            let current = ns_win.collectionBehavior();
+            ns_win.setCollectionBehavior(current | NSWindowCollectionBehavior::MoveToActiveSpace);
+            let _: () = msg_send![ns_win, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
+        }
+        let ns_app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if !ns_app.is_null() {
+            let _: () = msg_send![ns_app, unhide: std::ptr::null::<AnyObject>()];
+            let _: () = msg_send![ns_app, activateIgnoringOtherApps: true];
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn activate_macos_app(_window: &WebviewWindow) {}
+
+fn apply_main_window_chrome(window: &WebviewWindow, theme: &str) {
+    let tauri_theme = match theme {
+        "dark" => Some(tauri::Theme::Dark),
+        "light" => Some(tauri::Theme::Light),
+        _ => None,
+    };
+    let _ = window.set_theme(tauri_theme);
+
+    #[cfg(target_os = "macos")]
+    {
+        use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
+        let _ = apply_vibrancy(window, NSVisualEffectMaterial::Sidebar, None, None);
+    }
+}
+
+/// Guarantees the `"main"` SuperiorMac window is visible, unminimized, and brought to the front.
+/// Recreates `"main"` from `tauri.conf.json` if it was somehow destroyed, so launching from
+/// Applications, Spotlight, Dock, or Menu Bar can NEVER fail to open the window.
+pub fn show_or_recreate_main_window(app: &AppHandle) -> Option<WebviewWindow> {
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
+
+    let win = if let Some(existing) = app.get_webview_window("main") {
+        existing
+    } else {
+        let cfg_win = app.config().app.windows.first()?.clone();
+        let rebuilt = WebviewWindowBuilder::from_config(app, &cfg_win).ok()?.build().ok()?;
+        let theme = app
+            .try_state::<AppState>()
+            .map(|s| s.engine.get_config().general.theme)
+            .unwrap_or_else(|| "system".to_string());
+        apply_main_window_chrome(&rebuilt, &theme);
+        rebuilt
+    };
+
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+    activate_macos_app(&win);
+    Some(win)
 }
 
 /// Parses human-friendly macOS shortcut strings such as "⌥⌘T", "Cmd+Alt+T", "Ctrl+Shift+K"
@@ -153,9 +219,7 @@ pub fn run() {
                     if shortcut.matches(Modifiers::SUPER | Modifiers::SHIFT, Code::KeyV)
                         && cfg.is_enabled(ModuleId::ClipboardHistory)
                     {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
+                        if let Some(w) = show_or_recreate_main_window(app) {
                             let _ = w.emit("app:navigate", ("productivity", "clipboard_history"));
                         }
                         return;
@@ -217,18 +281,7 @@ pub fn run() {
 
             // Apply persisted theme and native macOS vibrancy material right on launch
             if let Some(window) = app.get_webview_window("main") {
-                let tauri_theme = match cfg.general.theme.as_str() {
-                    "dark" => Some(tauri::Theme::Dark),
-                    "light" => Some(tauri::Theme::Light),
-                    _ => None,
-                };
-                let _ = window.set_theme(tauri_theme);
-
-                #[cfg(target_os = "macos")]
-                {
-                    use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
-                    let _ = apply_vibrancy(&window, NSVisualEffectMaterial::Sidebar, None, None);
-                }
+                apply_main_window_chrome(&window, &cfg.general.theme);
             }
 
             // Register core system-wide macOS global hotkeys + dynamic App Shortcuts
@@ -314,10 +367,7 @@ pub fn run() {
                 .menu(&menu)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "show" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
+                        let _ = show_or_recreate_main_window(app);
                     }
                     "cmd" => {
                         let _ = overlays::toggle_command_bar(app);
@@ -502,6 +552,25 @@ pub fn run() {
             commands::download_and_install_update,
             commands::open_external_url,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running SuperiorMac desktop application");
+        .on_window_event(|window, event| {
+            // Closing the main window (red X / Cmd+W) hides it instead of destroying it,
+            // keeping Notch Hub & Menu Bar alive while ensuring instant reopen from Applications/Dock.
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building SuperiorMac desktop application")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = event {
+                // Always show & focus the main window when launched from Applications, Spotlight,
+                // or the Dock — even if Notch Hub or another overlay window is already visible.
+                let _ = show_or_recreate_main_window(app_handle);
+            }
+            let _ = (app_handle, event);
+        });
 }

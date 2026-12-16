@@ -18,7 +18,7 @@ use sm_modules::{
 use sm_storage::{ClipboardEntry, ColorEntry, QuickNote, ShelfItem, TextSnippet};
 use std::path::Path;
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
+use tauri::{AppHandle, State, Theme, WebviewWindow};
 
 pub struct AppState {
     pub engine: Arc<SuperiorMacEngine>,
@@ -95,10 +95,7 @@ pub fn set_cursor_spotlight(app: AppHandle, active: bool, radius: u16) -> Result
 
 #[tauri::command]
 pub fn show_main_window(app: AppHandle) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
+    let _ = crate::show_or_recreate_main_window(&app);
     Ok(())
 }
 
