@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Decoupled deploy for superiormac.app on hetzner1.
-# Only syncs static files to /srv/superiormac; never touches /opt/yt2vid or host TLS/other sites.
+# Syncs static website/ files to the configured static web root (never touches other hosted services).
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOST="${DEPLOY_HOST:-hetzner1}"
-REMOTE_DIR="/srv/superiormac"
+HOST="${DEPLOY_HOST:?Set DEPLOY_HOST (e.g. DEPLOY_HOST=my-server ./scripts/deploy-website.sh)}"
+REMOTE_DIR="${DEPLOY_REMOTE_DIR:-/srv/superiormac}"
 
 echo "Syncing ${ROOT_DIR}/website/ -> ${HOST}:${REMOTE_DIR}/"
 rsync -avz --delete \
