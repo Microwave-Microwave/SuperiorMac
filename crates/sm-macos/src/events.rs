@@ -355,7 +355,13 @@ extern "C" fn event_tap_callback(
 
 /// Spawns a unified macOS `CGEventTap` powering Global Keyboard Sounds (down + up),
 /// Text Snippet Auto-Expansion, and External Mouse Smooth/Reverse Scrolling.
-pub fn spawn_global_event_tap<F>(flags: EventTapFlags, on_key: F) -> bool
+/// If Accessibility permission is not yet granted at launch, retries quietly every 4s
+/// and sets `active_flag` to `true` the moment the user enables Accessibility (no restart needed).
+pub fn spawn_global_event_tap<F>(
+    flags: EventTapFlags,
+    active_flag: Arc<AtomicBool>,
+    on_key: F,
+) -> bool
 where
     F: Fn(i64, Option<char>, bool, bool) + Send + Sync + 'static,
 {
@@ -374,29 +380,39 @@ where
                 | (1u64 << cg_ffi::K_CG_EVENT_KEY_DOWN)
                 | (1u64 << cg_ffi::K_CG_EVENT_KEY_UP)
                 | (1u64 << cg_ffi::K_CG_EVENT_SCROLL_WHEEL);
-            let tap = unsafe {
-                cg_ffi::CGEventTapCreate(
-                    cg_ffi::K_CG_SESSION_EVENT_TAP,
-                    cg_ffi::K_CG_HEAD_INSERT_EVENT_TAP,
-                    cg_ffi::K_CG_EVENT_TAP_OPTION_DEFAULT,
-                    mask,
-                    event_tap_callback,
-                    ctx_ptr as *mut c_void,
-                )
-            };
-            if tap.is_null() {
-                let _ = tx.send(false);
-                unsafe { drop(Box::from_raw(ctx_ptr)) };
-                return;
-            }
-            unsafe {
-                (*ctx_ptr).tap_port.store(tap, Ordering::Relaxed);
-                let source = cg_ffi::CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0);
-                let rl = cg_ffi::CFRunLoopGetCurrent();
-                cg_ffi::CFRunLoopAddSource(rl, source, cg_ffi::kCFRunLoopCommonModes);
-                cg_ffi::CGEventTapEnable(tap, true);
-                let _ = tx.send(true);
-                cg_ffi::CFRunLoopRun();
+
+            let mut notified_initial = false;
+            loop {
+                let tap = unsafe {
+                    cg_ffi::CGEventTapCreate(
+                        cg_ffi::K_CG_SESSION_EVENT_TAP,
+                        cg_ffi::K_CG_HEAD_INSERT_EVENT_TAP,
+                        cg_ffi::K_CG_EVENT_TAP_OPTION_DEFAULT,
+                        mask,
+                        event_tap_callback,
+                        ctx_ptr as *mut c_void,
+                    )
+                };
+                if !tap.is_null() {
+                    unsafe {
+                        (*ctx_ptr).tap_port.store(tap, Ordering::Relaxed);
+                        let source = cg_ffi::CFMachPortCreateRunLoopSource(std::ptr::null(), tap, 0);
+                        let rl = cg_ffi::CFRunLoopGetCurrent();
+                        cg_ffi::CFRunLoopAddSource(rl, source, cg_ffi::kCFRunLoopCommonModes);
+                        cg_ffi::CGEventTapEnable(tap, true);
+                        active_flag.store(true, Ordering::Relaxed);
+                        if !notified_initial {
+                            let _ = tx.send(true);
+                            notified_initial = true;
+                        }
+                        cg_ffi::CFRunLoopRun();
+                    }
+                    active_flag.store(false, Ordering::Relaxed);
+                } else if !notified_initial {
+                    let _ = tx.send(false);
+                    notified_initial = true;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(4));
             }
         });
         rx.recv_timeout(std::time::Duration::from_millis(800))
@@ -404,7 +420,7 @@ where
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (flags, on_key);
+        let _ = (flags, active_flag, on_key);
         false
     }
 }

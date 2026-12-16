@@ -173,7 +173,9 @@ pub fn parse_shortcut_str(raw: &str) -> Option<Shortcut> {
 /// Synchronizes dynamic global shortcuts for the `app_shortcuts` module whenever config changes.
 pub fn sync_app_shortcuts(app: &AppHandle, cfg: &SuperiorMacConfig) {
     let gs = app.global_shortcut();
-    let mut reg = app_shortcut_registry().lock().unwrap();
+    let mut reg = app_shortcut_registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     for old in reg.drain(..) {
         let _ = gs.unregister(old);
     }

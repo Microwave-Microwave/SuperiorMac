@@ -85,14 +85,25 @@ pub struct SuperiorMacEngine {
     focus_sound: keyboard_sounds::FocusSoundController,
     event_flags: sm_macos::events::EventTapFlags,
     multitouch_flags: sm_macos::multitouch::MultitouchFlags,
-    keyboard_tap_active: AtomicBool,
+    keyboard_tap_active: Arc<AtomicBool>,
     multitouch_active: AtomicBool,
 }
 
 impl SuperiorMacEngine {
     pub fn init() -> Result<Self> {
         let config = SuperiorMacConfig::load().unwrap_or_default();
-        let storage = Storage::open_default()?;
+        let storage = match Storage::open_default() {
+            Ok(s) => s,
+            Err(_) => {
+                // Recover automatically from a corrupt/truncated SQLite database so launch NEVER crashes
+                let data_dir = SuperiorMacConfig::data_dir();
+                let db_path = data_dir.join("superiormac.db");
+                let _ = std::fs::rename(&db_path, data_dir.join("superiormac.db.corrupt"));
+                let _ = std::fs::remove_file(data_dir.join("superiormac.db-wal"));
+                let _ = std::fs::remove_file(data_dir.join("superiormac.db-shm"));
+                Storage::open_default().or_else(|_| Storage::open_in_memory())?
+            }
+        };
         snippets::seed_default_snippets(&storage);
         Ok(Self::from_parts(config, storage))
     }
@@ -150,7 +161,7 @@ impl SuperiorMacEngine {
             focus_sound: keyboard_sounds::FocusSoundController::new(),
             event_flags,
             multitouch_flags,
-            keyboard_tap_active: AtomicBool::new(false),
+            keyboard_tap_active: Arc::new(AtomicBool::new(false)),
             multitouch_active: AtomicBool::new(false),
         }
     }
@@ -206,9 +217,12 @@ impl SuperiorMacEngine {
         let storage_arc = Arc::clone(&self.storage);
         let flags = self.event_flags.clone();
         let typed_buf = Arc::new(Mutex::new(String::with_capacity(64)));
-        let tap_ok =
-            sm_macos::events::spawn_global_event_tap(flags, move |keycode, ch, is_up, is_repeat| {
-                let cfg = cfg_arc.read().unwrap().clone();
+        let tap_active_flag = Arc::clone(&self.keyboard_tap_active);
+        let tap_ok = sm_macos::events::spawn_global_event_tap(
+            flags,
+            tap_active_flag,
+            move |keycode, ch, is_up, is_repeat| {
+                let cfg = cfg_arc.read().unwrap_or_else(|e| e.into_inner()).clone();
                 if cfg.is_enabled(ModuleId::KeyboardSounds)
                     && !is_repeat
                     && (!is_up || cfg.keyboard_sounds.play_key_up)
@@ -224,14 +238,14 @@ impl SuperiorMacEngine {
                     );
                 }
                 if !is_up && cfg.is_enabled(ModuleId::TextSnippets) {
-                    let mut buf = typed_buf.lock().unwrap();
+                    let mut buf = typed_buf.lock().unwrap_or_else(|e| e.into_inner());
                     if keycode == 51 {
                         buf.pop();
                     } else if let Some(c) = ch {
                         buf.push(c);
-                        if buf.len() > 40 {
-                            let drop_n = buf.len() - 40;
-                            buf.drain(..drop_n);
+                        // UTF-8 safe trimming by character count (never panics on non-ASCII keyboards!)
+                        while buf.chars().count() > 40 {
+                            buf.remove(0);
                         }
                         if let Ok(snips) = storage_arc.list_snippets() {
                             if let Some(matched) = snips
@@ -254,7 +268,8 @@ impl SuperiorMacEngine {
                         buf.clear();
                     }
                 }
-            });
+            },
+        );
         self.keyboard_tap_active.store(tap_ok, Ordering::Relaxed);
 
         // 2. Native MultitouchSupport Trackpad Engine (Middle Click + Trackpad Gestures)

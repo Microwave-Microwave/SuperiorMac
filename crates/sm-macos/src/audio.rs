@@ -80,7 +80,7 @@ fn ensure_media_remote_bridge() -> &'static MediaRemoteBridge {
             };
 
             if let Some(si) = child.stdin.take() {
-                *stdin_c.lock().unwrap() = Some(si);
+                *stdin_c.lock().unwrap_or_else(|e| e.into_inner()) = Some(si);
             }
             if let Some(so) = child.stdout.take() {
                 let reader = BufReader::new(so);
@@ -90,9 +90,9 @@ fn ensure_media_remote_bridge() -> &'static MediaRemoteBridge {
                         continue;
                     }
                     if t == "null" {
-                        *latest_c.lock().unwrap() = None;
+                        *latest_c.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     } else if let Ok(parsed) = serde_json::from_str::<NowPlayingInfo>(t) {
-                        *latest_c.lock().unwrap() = Some(parsed);
+                        *latest_c.lock().unwrap_or_else(|e| e.into_inner()) = Some(parsed);
                     }
                     ready_c.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
