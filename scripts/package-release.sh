@@ -16,8 +16,17 @@ fi
 rm -rf "${OUT_DIR}"
 mkdir -p "${OUT_DIR}"
 
-# 0. Apply a valid ad-hoc bundle signature so macOS does not report a broken
-#    linker-only signature ("code has no resources but signature indicates they must be present")
+# 0a. Bundle pre-compiled native Swift helper (MediaRemote, Vision OCR, NSColorSampler)
+#     inside SuperiorMac.app/Contents/MacOS/ so brand-new Macs without Xcode CLT work cleanly.
+HELPER_BIN="${ROOT_DIR}/target/release/superiormac-helper"
+if [ ! -f "${HELPER_BIN}" ]; then
+  echo "Error: ${HELPER_BIN} not found. Build the workspace first." >&2
+  exit 1
+fi
+cp -f "${HELPER_BIN}" "${APP_BUNDLE}/Contents/MacOS/superiormac-helper"
+chmod 755 "${APP_BUNDLE}/Contents/MacOS/superiormac-helper"
+
+# 0b. Apply a valid ad-hoc bundle signature (signs both main binary & helper)
 /usr/bin/codesign --force --deep --sign - "${APP_BUNDLE}"
 /usr/bin/codesign --verify --deep --strict "${APP_BUNDLE}"
 

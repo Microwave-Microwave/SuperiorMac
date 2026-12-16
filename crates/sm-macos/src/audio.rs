@@ -50,155 +50,6 @@ struct MediaRemoteBridge {
 static MEDIA_BRIDGE: OnceLock<MediaRemoteBridge> = OnceLock::new();
 
 #[cfg(target_os = "macos")]
-const MEDIA_REMOTE_SWIFT_DAEMON: &str = r##"
-import Foundation
-import AppKit
-
-guard let h = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW) else {
-    exit(1)
-}
-
-typealias GetInfoFn = @convention(c) (DispatchQueue, @escaping (NSDictionary?) -> Void) -> Void
-typealias GetIsPlayingFn = @convention(c) (DispatchQueue, @escaping (Bool) -> Void) -> Void
-typealias GetPidFn = @convention(c) (DispatchQueue, @escaping (Int32) -> Void) -> Void
-typealias SendCmdFn = @convention(c) (UInt32, NSDictionary?) -> Bool
-
-guard let sInfo = dlsym(h, "MRMediaRemoteGetNowPlayingInfo"),
-      let sPlay = dlsym(h, "MRMediaRemoteGetNowPlayingApplicationIsPlaying"),
-      let sPid  = dlsym(h, "MRMediaRemoteGetNowPlayingApplicationPID"),
-      let sCmd  = dlsym(h, "MRMediaRemoteSendCommand") else {
-    exit(1)
-}
-
-let getInfo = unsafeBitCast(sInfo, to: GetInfoFn.self)
-let getIsPlaying = unsafeBitCast(sPlay, to: GetIsPlayingFn.self)
-let getPid = unsafeBitCast(sPid, to: GetPidFn.self)
-let sendCmd = unsafeBitCast(sCmd, to: SendCmdFn.self)
-
-let workQ = DispatchQueue(label: "superiormac.mediaremote.poll")
-var lastArtId: String = ""
-var cachedArtDataUrl: String? = nil
-
-func emitSnapshot() {
-    let g = DispatchGroup()
-    var infoDict: NSDictionary? = nil
-    var playingFlag: Bool = false
-    var pidVal: Int32 = 0
-
-    g.enter()
-    getInfo(workQ) { d in
-        infoDict = d
-        g.leave()
-    }
-    g.enter()
-    getIsPlaying(workQ) { p in
-        playingFlag = p
-        g.leave()
-    }
-    g.enter()
-    getPid(workQ) { p in
-        pidVal = p
-        g.leave()
-    }
-
-    _ = g.wait(timeout: .now() + 1.0)
-
-    guard let d = infoDict,
-          let title = d["kMRMediaRemoteNowPlayingInfoTitle"] as? String,
-          !title.isEmpty else {
-        print("null")
-        fflush(stdout)
-        return
-    }
-
-    let artist = (d["kMRMediaRemoteNowPlayingInfoArtist"] as? String) ?? ""
-    let album = (d["kMRMediaRemoteNowPlayingInfoAlbum"] as? String) ?? ""
-    let duration = (d["kMRMediaRemoteNowPlayingInfoDuration"] as? Double) ?? 0.0
-    var elapsed = (d["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? Double) ?? 0.0
-    let rate = (d["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double) ?? 0.0
-    let isPlaying = playingFlag || rate > 0.01
-
-    if isPlaying, let ts = d["kMRMediaRemoteNowPlayingInfoTimestamp"] as? Date {
-        let delta = Date().timeIntervalSince(ts)
-        if delta > 0 && delta < 86400 {
-            elapsed += delta * (rate > 0 ? rate : 1.0)
-        }
-    }
-    if duration > 0 && elapsed > duration {
-        elapsed = duration
-    }
-
-    var appName = "Media"
-    if pidVal > 0, let running = NSRunningApplication(processIdentifier: pidVal), let name = running.localizedName {
-        appName = name
-    }
-
-    let artId = (d["kMRMediaRemoteNowPlayingInfoArtworkIdentifier"] as? String) ?? "\(title)|\(artist)"
-    if artId != lastArtId {
-        lastArtId = artId
-        if let artData = d["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data, !artData.isEmpty, artData.count < 512_000 {
-            let mime = (d["kMRMediaRemoteNowPlayingInfoArtworkMIMEType"] as? String) ?? "image/jpeg"
-            cachedArtDataUrl = "data:\(mime);base64,\(artData.base64EncodedString())"
-        } else {
-            cachedArtDataUrl = nil
-        }
-    }
-
-    var obj: [String: Any] = [
-        "app": appName,
-        "title": title,
-        "artist": artist,
-        "album": album,
-        "is_playing": isPlaying,
-        "position_secs": elapsed,
-        "duration_secs": duration
-    ]
-    if let art = cachedArtDataUrl {
-        obj["artwork_data_url"] = art
-    }
-    if let jsonData = try? JSONSerialization.data(withJSONObject: obj),
-       let jsonStr = String(data: jsonData, encoding: .utf8) {
-        print(jsonStr)
-        fflush(stdout)
-    }
-}
-
-// Read commands on stdin; exit cleanly when parent closes pipe
-DispatchQueue.global(qos: .userInteractive).async {
-    while let line = readLine() {
-        let cmd = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch cmd {
-        case "play":
-            _ = sendCmd(0, nil)
-        case "pause":
-            _ = sendCmd(1, nil)
-        case "toggle", "play_pause":
-            _ = sendCmd(2, nil)
-        case "next":
-            _ = sendCmd(4, nil)
-        case "previous", "prev":
-            _ = sendCmd(5, nil)
-        case "refresh":
-            break
-        case "quit":
-            exit(0)
-        default:
-            continue
-        }
-        usleep(120_000)
-        emitSnapshot()
-    }
-    exit(0)
-}
-
-emitSnapshot()
-while true {
-    usleep(1_000_000)
-    emitSnapshot()
-}
-"##;
-
-#[cfg(target_os = "macos")]
 fn ensure_media_remote_bridge() -> &'static MediaRemoteBridge {
     MEDIA_BRIDGE.get_or_init(|| {
         let latest = Arc::new(Mutex::new(None));
@@ -210,15 +61,22 @@ fn ensure_media_remote_bridge() -> &'static MediaRemoteBridge {
         let stdin_c = Arc::clone(&stdin_slot);
 
         std::thread::spawn(move || {
-            let mut child = match Command::new("/usr/bin/swift")
-                .args(["-e", MEDIA_REMOTE_SWIFT_DAEMON])
+            let Ok(helper_bin) = crate::helper::helper_binary_path() else {
+                ready_c.store(true, std::sync::atomic::Ordering::Relaxed);
+                return;
+            };
+            let mut child = match Command::new(helper_bin)
+                .arg("media-daemon")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()
             {
                 Ok(c) => c,
-                Err(_) => return,
+                Err(_) => {
+                    ready_c.store(true, std::sync::atomic::Ordering::Relaxed);
+                    return;
+                }
             };
 
             if let Some(si) = child.stdin.take() {

@@ -15,7 +15,7 @@ if [ "${1:-}" = "--uninstall" ] || [ "${1:-}" = "--purge" ]; then
     if [ -w "/Applications" ] && [ -w "${TARGET_APP}" ]; then
       rm -rf "${TARGET_APP}"
     else
-      sudo rm -rf "${TARGET_APP}"
+      sudo rm -rf "${TARGET_APP}" </dev/tty
     fi
     echo "Removed ${TARGET_APP}."
   else
@@ -85,8 +85,8 @@ if [ -w "/Applications" ] && { [ ! -e "${TARGET_APP}" ] || [ -w "${TARGET_APP}" 
   rm -rf "${TARGET_APP}"
   /usr/bin/ditto "${NEW_APP}" "${TARGET_APP}"
 else
-  sudo rm -rf "${TARGET_APP}"
-  sudo /usr/bin/ditto "${NEW_APP}" "${TARGET_APP}"
+  sudo rm -rf "${TARGET_APP}" </dev/tty
+  sudo /usr/bin/ditto "${NEW_APP}" "${TARGET_APP}" </dev/tty
 fi
 
 /usr/bin/xattr -dr com.apple.quarantine "${TARGET_APP}" >/dev/null 2>&1 || true

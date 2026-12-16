@@ -4,6 +4,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod displays;
 pub mod events;
+pub mod helper;
 pub mod multitouch;
 pub mod permissions;
 pub mod system;
