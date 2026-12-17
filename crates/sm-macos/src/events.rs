@@ -71,6 +71,7 @@ mod cg_ffi {
     pub const K_CG_EVENT_OTHER_MOUSE_DOWN: u32 = 25;
     pub const K_CG_EVENT_OTHER_MOUSE_UP: u32 = 26;
     pub const K_CG_EVENT_TAP_DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE;
+    pub const K_CG_EVENT_TAP_DISABLED_BY_USER_INPUT: u32 = 0xFFFF_FFFF;
     pub const K_CG_KEYBOARD_EVENT_AUTOREPEAT: u32 = 8;
     pub const K_CG_KEYBOARD_EVENT_KEYCODE: u32 = 9;
     pub const K_CG_SCROLL_WHEEL_EVENT_DELTA_AXIS1: u32 = 11;
@@ -286,7 +287,7 @@ struct TapContext {
     #[cfg(target_os = "macos")]
     tap_port: std::sync::atomic::AtomicPtr<c_void>,
     #[cfg(target_os = "macos")]
-    esc_down_since: Mutex<Option<Instant>>,
+    esc_state: Mutex<(Option<Instant>, Vec<Instant>)>,
 }
 
 #[cfg(target_os = "macos")]
@@ -313,7 +314,9 @@ extern "C" fn event_tap_callback(
         return event;
     }
     let ctx = unsafe { &*(user_info as *const TapContext) };
-    if event_type == cg_ffi::K_CG_EVENT_TAP_DISABLED_BY_TIMEOUT {
+    if event_type == cg_ffi::K_CG_EVENT_TAP_DISABLED_BY_TIMEOUT
+        || event_type == cg_ffi::K_CG_EVENT_TAP_DISABLED_BY_USER_INPUT
+    {
         let port = ctx.tap_port.load(Ordering::Relaxed);
         if !port.is_null() {
             unsafe { cg_ffi::CGEventTapEnable(port, true) };
@@ -337,18 +340,29 @@ extern "C" fn event_tap_callback(
 
             let mut unlock_triggered = false;
             if keycode == 53 {
-                if let Ok(mut esc_guard) = ctx.esc_down_since.try_lock() {
+                if let Ok(mut esc_guard) = ctx.esc_state.try_lock() {
+                    let (down_since, taps) = &mut *esc_guard;
+                    let now = Instant::now();
                     if is_up {
-                        if let Some(started) = esc_guard.take() {
-                            if started.elapsed().as_millis() >= 1450 {
+                        if let Some(started) = down_since.take() {
+                            if started.elapsed().as_millis() >= 950 {
                                 unlock_triggered = true;
                             }
                         }
                     } else if !is_repeat {
-                        *esc_guard = Some(Instant::now());
-                    } else if let Some(started) = *esc_guard {
-                        if started.elapsed().as_millis() >= 1450 {
-                            *esc_guard = None;
+                        *down_since = Some(now);
+                        // Triple-tap Esc within 1.2s ALWAYS unlocks as a zero-trap escape hatch
+                        taps.retain(|t| now.duration_since(*t).as_millis() <= 1200);
+                        taps.push(now);
+                        if taps.len() >= 3 {
+                            taps.clear();
+                            *down_since = None;
+                            unlock_triggered = true;
+                        }
+                    } else if let Some(started) = *down_since {
+                        if started.elapsed().as_millis() >= 950 {
+                            *down_since = None;
+                            taps.clear();
                             unlock_triggered = true;
                         }
                     }
@@ -386,9 +400,10 @@ extern "C" fn event_tap_callback(
         {
             return std::ptr::null_mut();
         }
-    } else if let Ok(mut esc_guard) = ctx.esc_down_since.try_lock() {
-        if esc_guard.is_some() {
-            *esc_guard = None;
+    } else if let Ok(mut esc_guard) = ctx.esc_state.try_lock() {
+        if esc_guard.0.is_some() || !esc_guard.1.is_empty() {
+            esc_guard.0 = None;
+            esc_guard.1.clear();
         }
     }
 
@@ -494,7 +509,7 @@ where
                 flags,
                 on_key: Box::new(on_key),
                 tap_port: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()),
-                esc_down_since: Mutex::new(None),
+                esc_state: Mutex::new((None, Vec::new())),
             });
             let ctx_ptr = Box::into_raw(ctx);
             let mask: u64 = (1u64 << cg_ffi::K_CG_EVENT_LEFT_MOUSE_DOWN)

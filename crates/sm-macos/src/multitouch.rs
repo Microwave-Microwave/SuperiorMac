@@ -165,8 +165,11 @@ mod mt_impl {
             unsafe { std::slice::from_raw_parts(data, n_fingers as usize) }
         };
 
-        // Active touching fingers (state 2..=6 typically represent touching/active)
-        let active: Vec<&MtFinger> = fingers.iter().filter(|f| f.state >= 2 && f.state <= 6).collect();
+        // Active touching fingers (state 1..=6 cover touching/active contacts across macOS versions)
+        let active: Vec<&MtFinger> = fingers
+            .iter()
+            .filter(|f| (1..=6).contains(&f.state) && f.size > 0.0)
+            .collect();
         let count = active.len() as i32;
         let now = Instant::now();
 

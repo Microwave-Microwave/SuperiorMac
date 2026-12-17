@@ -25,16 +25,16 @@
 
 .cm-stage {
   position: relative;
-  width: 100%;
-  height: 100%;
-  min-height: 100vh;
+  width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  padding: 24px 28px;
+  gap: clamp(10px, 1.8vh, 20px);
+  padding: clamp(12px, 2.2vh, 24px) clamp(16px, 2.5vw, 28px);
   user-select: none;
   -webkit-user-select: none;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
@@ -129,6 +129,19 @@
   border-color: rgba(52, 211, 153, 0.48);
   color: #a7f3d0;
   animation: cm-badge-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cm-lock-pill.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.42);
+  color: #fde68a;
+  cursor: pointer;
+}
+
+.cm-stage.cm-light .cm-lock-pill.is-warn {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(217, 119, 6, 0.35);
+  color: #b45309;
 }
 
 .cm-lock-dot {
@@ -337,8 +350,8 @@
 
 .cm-chassis {
   position: relative;
-  border-radius: 28px;
-  padding: 20px 24px 22px;
+  border-radius: 26px;
+  padding: clamp(14px, 2vh, 20px) clamp(16px, 2.2vw, 24px) clamp(14px, 2.1vh, 22px);
   background:
     linear-gradient(180deg, #272a32 0%, #1a1c22 14%, #15171d 84%, #101217 100%);
   border: 1px solid rgba(255, 255, 255, 0.11);
@@ -418,6 +431,14 @@
 }
 
 /* Individual 3D MacBook Keycaps */
+.cm-key-fn {
+  height: clamp(24px, 3.4vh, 32px);
+}
+
+.cm-key-std {
+  height: clamp(32px, 5.1vh, 46px);
+}
+
 .cm-key {
   position: relative;
   border-radius: 6.5px;
@@ -557,24 +578,25 @@
   grid-template-rows: 1fr 1fr;
   gap: 3px;
   flex: 3;
+  height: clamp(32px, 5.1vh, 46px);
 }
 
 .cm-arrows .cm-key {
   border-radius: 4.5px;
-  height: auto;
+  height: 100%;
 }
 
 /* Force Touch Trackpad */
 .cm-trackpad-row {
   display: flex;
   justify-content: center;
-  margin-top: 16px;
+  margin-top: clamp(10px, 1.6vh, 16px);
 }
 
 .cm-trackpad-bezel {
   position: relative;
-  width: 43%;
-  aspect-ratio: 1.62 / 1;
+  width: min(43%, 390px);
+  height: clamp(145px, 24vh, 232px);
   border-radius: 14px;
   padding: 2px;
   background: linear-gradient(180deg, rgba(0, 0, 0, 0.72) 0%, rgba(255, 255, 255, 0.08) 100%);

@@ -365,24 +365,36 @@ pub fn run() {
             overlays::start_overlay_cursor_loop(app.handle().clone());
 
             // Wire live OS-level Keyboard & Trackpad Clean Mode hardware event streams
+            // via non-blocking channels so CGEventTap & MultitouchSupport callbacks
+            // NEVER block or get disabled by macOS timeout!
             {
+                let (key_tx, key_rx) =
+                    std::sync::mpsc::sync_channel::<sm_macos::events::CleanModeKeyEvent>(256);
                 let clean_key_app = app.handle().clone();
                 let clean_key_engine = Arc::clone(&tray_engine);
-                sm_macos::events::set_clean_mode_key_listener(move |ev| {
-                    if ev.unlock_triggered {
-                        clean_key_engine.set_clean_mode(false);
-                        let _ = overlays::set_clean_mode_overlay(&clean_key_app, false);
-                    }
-                    if let Some(w) = clean_key_app.get_webview_window("clean_mode") {
-                        let _ = w.emit("clean_mode:key", &ev);
+                std::thread::spawn(move || {
+                    while let Ok(ev) = key_rx.recv() {
+                        if ev.unlock_triggered {
+                            clean_key_engine.set_clean_mode(false);
+                            let _ = overlays::set_clean_mode_overlay(&clean_key_app, false);
+                        }
+                        let _ = clean_key_app.emit_to("clean_mode", "clean_mode:key", &ev);
                     }
                 });
+                sm_macos::events::set_clean_mode_key_listener(move |ev| {
+                    let _ = key_tx.try_send(ev);
+                });
 
+                let (touch_tx, touch_rx) =
+                    std::sync::mpsc::sync_channel::<Vec<sm_macos::multitouch::CleanTouchContact>>(8);
                 let clean_touch_app = app.handle().clone();
-                sm_macos::multitouch::set_clean_mode_touch_listener(move |contacts| {
-                    if let Some(w) = clean_touch_app.get_webview_window("clean_mode") {
-                        let _ = w.emit("clean_mode:touch", &contacts);
+                std::thread::spawn(move || {
+                    while let Ok(contacts) = touch_rx.recv() {
+                        let _ = clean_touch_app.emit_to("clean_mode", "clean_mode:touch", &contacts);
                     }
+                });
+                sm_macos::multitouch::set_clean_mode_touch_listener(move |contacts| {
+                    let _ = touch_tx.try_send(contacts);
                 });
             }
 

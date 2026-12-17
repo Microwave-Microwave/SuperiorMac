@@ -456,6 +456,43 @@ pub fn set_cursor_spotlight(app: &AppHandle, active: bool, radius: u16) -> Resul
 
 // --- 7. Real Fullscreen Keyboard Clean Mode Overlay ---
 
+#[cfg(target_os = "macos")]
+fn apply_clean_mode_fullscreen_macos(window: &WebviewWindow) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior};
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Ok(ns_win_ptr) = window.ns_window() else {
+        return;
+    };
+    let ns_win = unsafe { &*(ns_win_ptr as *const NSWindow) };
+
+    // Always cover 100% of the active display edge-to-edge (including menu bar, notch & Dock).
+    let screen = NSScreen::mainScreen(mtm).or_else(|| NSScreen::screens(mtm).firstObject());
+    if let Some(scr) = screen {
+        let frame = scr.frame();
+        ns_win.setFrame_display(frame, true);
+    }
+
+    ns_win.setLevel(1001);
+    ns_win.setHasShadow(false);
+    ns_win.setIgnoresMouseEvents(false);
+    ns_win.setHidesOnDeactivate(false);
+    ns_win.setCanHide(false);
+    ns_win.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::Stationary
+            | NSWindowCollectionBehavior::FullScreenAuxiliary,
+    );
+
+    let ns_app = NSApplication::sharedApplication(mtm);
+    #[allow(deprecated)]
+    ns_app.activateIgnoringOtherApps(true);
+    ns_win.makeKeyAndOrderFront(None);
+}
+
 pub fn set_clean_mode_overlay(app: &AppHandle, active: bool) -> Result<bool, String> {
     if !active {
         if let Some(w) = app.get_webview_window("clean_mode") {
@@ -464,37 +501,52 @@ pub fn set_clean_mode_overlay(app: &AppHandle, active: bool) -> Result<bool, Str
         return Ok(false);
     }
 
+    let (sw, sh) = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| {
+            let s = m.scale_factor();
+            (m.size().width as f64 / s, m.size().height as f64 / s)
+        })
+        .unwrap_or((1470.0, 956.0));
+
     let window = if let Some(existing) = app.get_webview_window("clean_mode") {
         existing
     } else {
-        let w = WebviewWindowBuilder::new(
+        WebviewWindowBuilder::new(
             app,
             "clean_mode",
             WebviewUrl::App("index.html?view=clean_mode".into()),
         )
         .title("SuperiorMac Clean Mode")
+        .inner_size(sw, sh)
+        .position(0.0, 0.0)
         .decorations(false)
         .transparent(false)
         .always_on_top(true)
-        .resizable(false)
+        .resizable(true)
         .skip_taskbar(true)
         .shadow(false)
+        .focused(true)
         .visible(false)
         .build()
-        .map_err(|e| e.to_string())?;
-
-        let (sw, sh) = screen_logical_size(&w);
-        let _ = w.set_position(LogicalPosition::new(0.0, 0.0));
-        let _ = w.set_size(LogicalSize::new(sw, sh));
-        #[cfg(target_os = "macos")]
-        set_macos_overlay_props(&w, 1001, false, false);
-        w
+        .map_err(|e| e.to_string())?
     };
 
+    let _ = window.set_size(LogicalSize::new(sw, sh));
+    let _ = window.set_position(LogicalPosition::new(0.0, 0.0));
     let _ = window.show();
     let _ = window.set_focus();
+
     #[cfg(target_os = "macos")]
-    order_front_macos(&window);
-    let _ = window.emit("clean_mode:session_start", true);
+    {
+        let win_clone = window.clone();
+        let _ = app.run_on_main_thread(move || {
+            apply_clean_mode_fullscreen_macos(&win_clone);
+        });
+    }
+
+    let _ = app.emit_to("clean_mode", "clean_mode:session_start", true);
     Ok(true)
 }

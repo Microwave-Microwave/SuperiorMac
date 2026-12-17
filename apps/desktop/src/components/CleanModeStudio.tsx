@@ -22,7 +22,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { isTauriRuntime } from "../api";
+import { api, isTauriRuntime } from "../api";
 import "../styles/clean-mode.css";
 
 interface CleanKeyDef {
@@ -245,7 +245,7 @@ const TP_COLS = 24;
 const TP_ROWS = 15;
 const TP_CELLS = TP_COLS * TP_ROWS;
 const TP_COMPLETE_THRESHOLD = 0.92;
-const HOLD_UNLOCK_MS = 1450;
+const HOLD_UNLOCK_MS = 1000;
 
 // Soft pentatonic crystalline chime (Web Audio — zero external assets)
 const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
@@ -343,8 +343,8 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
   const [soundEnabled, setSoundEnabled] = useState(!demo);
   const [screenInspect, setScreenInspect] = useState(false);
   const [escHoldPct, setEscHoldPct] = useState(0);
-  const [btnHoldPct, setBtnHoldPct] = useState(0);
   const [tapHint, setTapHint] = useState(false);
+  const [osLockActive, setOsLockActive] = useState(true);
   const [streak, setStreak] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [wavePhase, setWavePhase] = useState(-1); // >= 0 during 100% aurora wave
@@ -365,7 +365,7 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
   const completedAtRef = useRef<number | null>(null);
   const streakTimerRef = useRef<number | null>(null);
   const escDownAtRef = useRef<number | null>(null);
-  const btnDownAtRef = useRef<number | null>(null);
+  const escTapTimesRef = useRef<number[]>([]);
   const pointerWipingKbRef = useRef(false);
   const pointerWipingTpRef = useRef(false);
   const demoPrevTimeRef = useRef<number>(-1);
@@ -611,7 +611,36 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
     return () => window.clearInterval(id);
   }, [demo]);
 
-  // Esc hold / Unlock button hold progress loop (real mode)
+  // Keep latest callbacks in a stable ref so Tauri + DOM listeners mount ONCE and NEVER drop events.
+  const callbacksRef = useRef({
+    onExit,
+    markKeyWiped,
+    wipeTrackpadAt,
+    resetSession,
+  });
+  callbacksRef.current = { onExit, markKeyWiped, wipeTrackpadAt, resetSession };
+
+  // Poll OS-level CGEventTap status so we clearly show if Accessibility permission is needed
+  useEffect(() => {
+    if (demo || !isTauriRuntime()) return;
+    let disposed = false;
+    const poll = () => {
+      api
+        .isKeyboardTapActive()
+        .then((active) => {
+          if (!disposed) setOsLockActive(active);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const id = window.setInterval(poll, 1800);
+    return () => {
+      disposed = true;
+      window.clearInterval(id);
+    };
+  }, [demo]);
+
+  // Esc hold progress loop (real mode)
   useEffect(() => {
     if (demo) return;
     let raf = 0;
@@ -622,18 +651,9 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
         setEscHoldPct(p);
         if (p >= 1) {
           escDownAtRef.current = null;
+          escTapTimesRef.current = [];
           setEscHoldPct(0);
-          onExit();
-          return;
-        }
-      }
-      if (btnDownAtRef.current !== null) {
-        const p = Math.min(1, (now - btnDownAtRef.current) / 1150);
-        setBtnHoldPct(p);
-        if (p >= 1) {
-          btnDownAtRef.current = null;
-          setBtnHoldPct(0);
-          onExit();
+          callbacksRef.current.onExit();
           return;
         }
       }
@@ -641,82 +661,102 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [demo, onExit]);
+  }, [demo]);
 
-  // Native Tauri CGEventTap + MultitouchSupport hardware listeners
+  // Native Tauri CGEventTap + MultitouchSupport hardware listeners (registered ONCE on mount)
   useEffect(() => {
     if (demo || !isTauriRuntime()) return;
+    let disposed = false;
     const unlisteners: Array<() => void> = [];
 
-    listen<CleanModeKeyPayload>("clean_mode:key", (event) => {
-      const { keycode, is_up, unlock_triggered } = event.payload;
-      if (unlock_triggered) {
-        escDownAtRef.current = null;
-        setEscHoldPct(0);
-        onExit();
-        return;
-      }
-      const keyId = KEYCODE_TO_ID.get(keycode);
-      if (keycode === 53) {
-        if (!is_up) {
-          if (escDownAtRef.current === null) escDownAtRef.current = performance.now();
-          markKeyWiped("esc", false);
-          setPressedKeys((prev) => ({ ...prev, esc: true }));
-        } else {
-          if (escDownAtRef.current !== null && performance.now() - escDownAtRef.current < 900) {
-            setTapHint(true);
-            window.setTimeout(() => setTapHint(false), 1800);
-          }
+    const register = (p: Promise<() => void>) => {
+      p.then((u) => {
+        if (disposed) u();
+        else unlisteners.push(u);
+      }).catch(() => {});
+    };
+
+    register(
+      listen<CleanModeKeyPayload>("clean_mode:key", (event) => {
+        const { keycode, is_up, unlock_triggered } = event.payload;
+        if (unlock_triggered) {
           escDownAtRef.current = null;
+          escTapTimesRef.current = [];
           setEscHoldPct(0);
-          setPressedKeys((prev) => {
-            const copy = { ...prev };
-            delete copy.esc;
-            return copy;
-          });
+          callbacksRef.current.onExit();
+          return;
         }
-        return;
-      }
-
-      if (keyId) {
-        if (!is_up) {
-          markKeyWiped(keyId, false);
-          setPressedKeys((prev) => ({ ...prev, [keyId]: true }));
-        } else {
-          setPressedKeys((prev) => {
-            const copy = { ...prev };
-            delete copy[keyId];
-            return copy;
-          });
+        const keyId = KEYCODE_TO_ID.get(keycode);
+        if (keycode === 53) {
+          if (!is_up) {
+            const now = performance.now();
+            if (escDownAtRef.current === null) escDownAtRef.current = now;
+            escTapTimesRef.current = escTapTimesRef.current.filter((t) => now - t <= 1200);
+            escTapTimesRef.current.push(now);
+            if (escTapTimesRef.current.length >= 3) {
+              escDownAtRef.current = null;
+              escTapTimesRef.current = [];
+              setEscHoldPct(0);
+              callbacksRef.current.onExit();
+              return;
+            }
+            callbacksRef.current.markKeyWiped("esc", false);
+            setPressedKeys((prev) => ({ ...prev, esc: true }));
+          } else {
+            if (escDownAtRef.current !== null && performance.now() - escDownAtRef.current < 750) {
+              setTapHint(true);
+              window.setTimeout(() => setTapHint(false), 1800);
+            }
+            escDownAtRef.current = null;
+            setEscHoldPct(0);
+            setPressedKeys((prev) => {
+              const copy = { ...prev };
+              delete copy.esc;
+              return copy;
+            });
+          }
+          return;
         }
-      }
-    })
-      .then((u) => unlisteners.push(u))
-      .catch(() => {});
 
-    listen<CleanTouchContact[]>("clean_mode:touch", (event) => {
-      const contacts = event.payload || [];
-      tpContactsRef.current = contacts;
-      for (const c of contacts) {
-        const radius = Math.min(0.24, Math.max(0.11, (c.size || 1.2) * 0.085));
-        wipeTrackpadAt(c.x, c.y, radius);
-      }
-    })
-      .then((u) => unlisteners.push(u))
-      .catch(() => {});
+        if (keyId) {
+          if (!is_up) {
+            callbacksRef.current.markKeyWiped(keyId, false);
+            setPressedKeys((prev) => ({ ...prev, [keyId]: true }));
+          } else {
+            setPressedKeys((prev) => {
+              const copy = { ...prev };
+              delete copy[keyId];
+              return copy;
+            });
+          }
+        }
+      })
+    );
 
-    listen<boolean>("clean_mode:session_start", () => {
-      resetSession();
-    })
-      .then((u) => unlisteners.push(u))
-      .catch(() => {});
+    register(
+      listen<CleanTouchContact[]>("clean_mode:touch", (event) => {
+        const contacts = event.payload || [];
+        tpContactsRef.current = contacts;
+        for (const c of contacts) {
+          const radius = Math.min(0.24, Math.max(0.11, (c.size || 1.2) * 0.085));
+          callbacksRef.current.wipeTrackpadAt(c.x, c.y, radius);
+        }
+      })
+    );
+
+    register(
+      listen<boolean>("clean_mode:session_start", () => {
+        callbacksRef.current.resetSession();
+      })
+    );
 
     return () => {
+      disposed = true;
       unlisteners.forEach((u) => u());
     };
-  }, [demo, markKeyWiped, onExit, resetSession, wipeTrackpadAt]);
+  }, [demo]);
 
-  // Browser / fallback keyboard listener (works when CGEventTap isn't active or in web preview)
+  // Browser / fallback keyboard listener (registered ONCE on mount)
   useEffect(() => {
     if (demo) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -724,15 +764,25 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
       e.stopPropagation();
       const keyId = CODE_TO_ID.get(e.code);
       if (e.code === "Escape") {
-        if (!e.repeat && escDownAtRef.current === null) {
-          escDownAtRef.current = performance.now();
-          markKeyWiped("esc", false);
+        if (!e.repeat) {
+          const now = performance.now();
+          if (escDownAtRef.current === null) escDownAtRef.current = now;
+          escTapTimesRef.current = escTapTimesRef.current.filter((t) => now - t <= 1200);
+          escTapTimesRef.current.push(now);
+          if (escTapTimesRef.current.length >= 3) {
+            escDownAtRef.current = null;
+            escTapTimesRef.current = [];
+            setEscHoldPct(0);
+            callbacksRef.current.onExit();
+            return;
+          }
+          callbacksRef.current.markKeyWiped("esc", false);
           setPressedKeys((prev) => ({ ...prev, esc: true }));
         }
         return;
       }
       if (keyId && !e.repeat) {
-        markKeyWiped(keyId, false);
+        callbacksRef.current.markKeyWiped(keyId, false);
         setPressedKeys((prev) => ({ ...prev, [keyId]: true }));
       }
     };
@@ -740,7 +790,7 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
       e.preventDefault();
       e.stopPropagation();
       if (e.code === "Escape") {
-        if (escDownAtRef.current !== null && performance.now() - escDownAtRef.current < 900) {
+        if (escDownAtRef.current !== null && performance.now() - escDownAtRef.current < 750) {
           setTapHint(true);
           window.setTimeout(() => setTapHint(false), 1800);
         }
@@ -768,7 +818,7 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
     };
-  }, [demo, markKeyWiped]);
+  }, [demo]);
 
   // Render function for both Trackpad Wipe Canvas & FX Particle/Cloth Canvas
   const renderCanvases = useCallback((dtFactor = 1) => {
@@ -1183,14 +1233,13 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
 
     const cls = [
       "cm-key",
+      rowIndex === 0 ? "cm-key-fn" : "cm-key-std",
       wipes >= 2 ? "is-buffed" : wipes === 1 ? "is-clean" : "",
       isPressed ? "is-pressed" : "",
       inWave ? "is-wave" : "",
     ]
       .filter(Boolean)
       .join(" ");
-
-    const height = rowIndex === 0 ? 30 : 44;
 
     return (
       <div
@@ -1201,7 +1250,6 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
         className={cls}
         style={{
           flex: k.width,
-          height: extraStyle?.height ?? height,
           ...extraStyle,
         }}
         onPointerDown={() => {
@@ -1278,10 +1326,6 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
       onPointerUp={() => {
         pointerWipingKbRef.current = false;
         pointerWipingTpRef.current = false;
-        if (btnDownAtRef.current !== null) {
-          btnDownAtRef.current = null;
-          setBtnHoldPct(0);
-        }
       }}
     >
       <div
@@ -1324,20 +1368,35 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
 
       {/* Floating Glass Telemetry HUD */}
       <div className={`cm-hud ${isComplete ? "is-complete" : ""}`}>
-        <div className={`cm-lock-pill ${isComplete ? "is-complete" : ""}`}>
-          <span className="cm-lock-dot" />
-          {isComplete ? (
-            <>
-              <Sparkles size={13} />
-              <span>100% SPOTLESS</span>
-            </>
-          ) : (
-            <>
-              <Lock size={12.5} />
-              <span>INPUT LOCKED</span>
-            </>
-          )}
-        </div>
+        {!demo && !osLockActive && !isComplete ? (
+          <button
+            type="button"
+            className="cm-lock-pill is-warn"
+            title="macOS requires Accessibility permission to block system shortcuts during Clean Mode. Click to open System Settings."
+            onClick={() => {
+              api.openPrivacyPane("accessibility").catch(() => {});
+              callbacksRef.current.onExit();
+            }}
+          >
+            <Lock size={12.5} />
+            <span>Grant Accessibility</span>
+          </button>
+        ) : (
+          <div className={`cm-lock-pill ${isComplete ? "is-complete" : ""}`}>
+            <span className="cm-lock-dot" />
+            {isComplete ? (
+              <>
+                <Sparkles size={13} />
+                <span>100% SPOTLESS</span>
+              </>
+            ) : (
+              <>
+                <Lock size={12.5} />
+                <span>INPUT LOCKED</span>
+              </>
+            )}
+          </div>
+        )}
 
         <div className="cm-progress-cluster">
           <div className="cm-progress-meta">
@@ -1407,27 +1466,19 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
           <button
             type="button"
             className="cm-unlock-btn"
-            title="Hold Esc (1.5s) or press and hold here to unlock"
-            onPointerDown={() => {
+            title="Click to exit Clean Mode immediately, or hold Esc (1s) / triple-tap Esc"
+            onClick={() => {
               if (demo) return;
-              btnDownAtRef.current = performance.now();
-            }}
-            onPointerUp={() => {
-              btnDownAtRef.current = null;
-              setBtnHoldPct(0);
-            }}
-            onPointerLeave={() => {
-              btnDownAtRef.current = null;
-              setBtnHoldPct(0);
+              callbacksRef.current.onExit();
             }}
           >
             <div
               className="cm-unlock-fill"
-              style={{ width: `${Math.max(escHoldPct, btnHoldPct) * 100}%` }}
+              style={{ width: `${escHoldPct * 100}%` }}
             />
             <span className="cm-unlock-label">
               <Unlock size={13} />
-              {escHoldPct > 0 || btnHoldPct > 0 ? "Unlocking…" : "Hold Esc"}
+              {escHoldPct > 0 ? "Unlocking…" : demo ? "Hold Esc" : "Exit"}
             </span>
           </button>
         </div>
@@ -1463,22 +1514,18 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
                       {renderKeyCap(ARROW_KEYS[0], 5, {
                         gridColumn: 1,
                         gridRow: 2,
-                        height: 20,
                       })}
                       {renderKeyCap(ARROW_KEYS[1], 5, {
                         gridColumn: 2,
                         gridRow: 1,
-                        height: 20,
                       })}
                       {renderKeyCap(ARROW_KEYS[2], 5, {
                         gridColumn: 2,
                         gridRow: 2,
-                        height: 20,
                       })}
                       {renderKeyCap(ARROW_KEYS[3], 5, {
                         gridColumn: 3,
                         gridRow: 2,
-                        height: 20,
                       })}
                     </div>
                   )}
@@ -1536,13 +1583,13 @@ export function CleanModeStudio({ onExit, demo = false, initialTheme = "light" }
             </span>
           </div>
         ) : tapHint ? (
-          <div className="cm-footer-pill" style={{ borderColor: "rgba(56,189,248,0.45)", color: "#bae6fd" }}>
-            Keep holding <strong>Esc</strong> for 1.5s to unlock (single taps stay locked while wiping)
+          <div className="cm-footer-pill" style={{ borderColor: "rgba(56,189,248,0.45)", color: isLight ? "#0369a1" : "#bae6fd" }}>
+            Hold <strong>Esc (1s)</strong>, triple-tap <strong>Esc</strong>, or click <strong>Exit</strong> to unlock
           </div>
         ) : (
           <span>
-            Wipe freely — keyboard shortcuts, scrolling &amp; trackpad gestures are locked · Hold{" "}
-            <strong>Esc (1.5s)</strong> to unlock
+            Wipe freely — keyboard shortcuts &amp; trackpad gestures are locked · Hold{" "}
+            <strong>Esc (1s)</strong>, triple-tap <strong>Esc</strong>, or click <strong>Exit</strong>
           </span>
         )}
       </div>
