@@ -1,0 +1,61 @@
+name: Site TLS & Uptime Check
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches:
+      - main
+    paths:
+      - "website/**"
+      - ".github/workflows/site-health.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-https:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify TLS handshake, certificate expiry, redirects, and HTML
+        run: |
+          set -euo pipefail
+
+          check_tls() {
+            local host="$1"
+            local min_secs=$((14 * 86400))
+            echo "=== Checking TLS certificate for ${host} ==="
+            local cert
+            cert="$(openssl s_client -servername "$host" -connect "${host}:443" </dev/null 2>/dev/null \
+              | openssl x509 2>/dev/null || true)"
+            if [ -z "$cert" ]; then
+              echo "::error::TLS handshake failed for https://${host}/ (ERR_SSL_PROTOCOL_ERROR)"
+              exit 1
+            fi
+            printf '%s\n' "$cert" | openssl x509 -noout -subject -issuer -dates
+            if ! printf '%s\n' "$cert" | openssl x509 -noout -checkend "$min_secs" >/dev/null 2>&1; then
+              echo "::error::TLS certificate for ${host} expires within 14 days"
+              exit 1
+            fi
+          }
+
+          check_tls "superiormac.app"
+          check_tls "www.superiormac.app"
+
+          echo "=== Checking HTTPS apex (200 + expected title) ==="
+          body="$(curl -fsS --retry 3 --retry-delay 3 --max-time 15 https://superiormac.app/)"
+          printf '%s' "$body" | grep -q '<title>SuperiorMac'
+
+          echo "=== Checking HTTPS www -> apex redirect ==="
+          curl -fsSI --retry 3 --retry-delay 3 --max-time 15 https://www.superiormac.app/ \
+            | tee /dev/stderr \
+            | grep -qiE '^location:\s*https://superiormac\.app/'
+
+          echo "=== Checking HTTP -> HTTPS redirect ==="
+          curl -fsSI --retry 3 --retry-delay 3 --max-time 15 http://superiormac.app/ \
+            | tee /dev/stderr \
+            | grep -qiE '^location:\s*https://superiormac\.app/'
+
+          echo "All TLS, redirect, and content checks passed."
