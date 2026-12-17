@@ -130,6 +130,7 @@ impl SuperiorMacEngine {
             reverse_mouse_scroll: Arc::new(AtomicBool::new(
                 config.is_active(ModuleId::MouseCursor) && config.input.reverse_mouse_scroll,
             )),
+            clean_mode_lock: Arc::new(AtomicBool::new(false)),
         };
         let multitouch_flags = sm_macos::multitouch::MultitouchFlags {
             middle_click: Arc::new(AtomicBool::new(
@@ -146,6 +147,7 @@ impl SuperiorMacEngine {
             )),
             corner_play_pause: Arc::new(AtomicBool::new(config.input.gesture_corner_play_pause)),
             top_right_mute: Arc::new(AtomicBool::new(config.input.gesture_top_right_mute)),
+            clean_mode_active: Arc::new(AtomicBool::new(false)),
         };
         Self {
             config: Arc::new(RwLock::new(config)),
@@ -1098,12 +1100,18 @@ impl SuperiorMacEngine {
     }
 
     pub fn set_clean_mode(&self, active: bool) -> bool {
-        *self.clean_mode_active.lock().unwrap() = active;
+        *self.clean_mode_active.lock().unwrap_or_else(|e| e.into_inner()) = active;
+        self.event_flags
+            .clean_mode_lock
+            .store(active, Ordering::Relaxed);
+        self.multitouch_flags
+            .clean_mode_active
+            .store(active, Ordering::Relaxed);
         active
     }
 
     pub fn is_clean_mode_active(&self) -> bool {
-        *self.clean_mode_active.lock().unwrap()
+        *self.clean_mode_active.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     // --- File Shelf & Colors ---

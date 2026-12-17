@@ -2,7 +2,41 @@
 //! Powers Three-Finger Middle Click and Edge/Corner Trackpad Gestures with zero third-party deps.
 
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct CleanTouchContact {
+    pub id: i32,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub major_axis: f32,
+    pub minor_axis: f32,
+    pub angle: f32,
+}
+
+type CleanTouchCallback = Arc<dyn Fn(Vec<CleanTouchContact>) + Send + Sync>;
+static CLEAN_TOUCH_LISTENER: OnceLock<Mutex<Option<CleanTouchCallback>>> = OnceLock::new();
+
+/// Registers a callback that receives live raw trackpad finger/cloth contacts during Clean Mode.
+pub fn set_clean_mode_touch_listener<F>(cb: F)
+where
+    F: Fn(Vec<CleanTouchContact>) + Send + Sync + 'static,
+{
+    let lock = CLEAN_TOUCH_LISTENER.get_or_init(|| Mutex::new(None));
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(cb));
+}
+
+#[cfg(target_os = "macos")]
+fn emit_clean_touches(contacts: Vec<CleanTouchContact>) {
+    if let Some(lock) = CLEAN_TOUCH_LISTENER.get() {
+        if let Ok(guard) = lock.try_lock() {
+            if let Some(cb) = guard.as_ref() {
+                cb(contacts);
+            }
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct MultitouchFlags {
@@ -12,6 +46,7 @@ pub struct MultitouchFlags {
     pub left_edge_brightness: Arc<AtomicBool>,
     pub corner_play_pause: Arc<AtomicBool>,
     pub top_right_mute: Arc<AtomicBool>,
+    pub clean_mode_active: Arc<AtomicBool>,
 }
 
 impl Default for MultitouchFlags {
@@ -23,6 +58,7 @@ impl Default for MultitouchFlags {
             left_edge_brightness: Arc::new(AtomicBool::new(true)),
             corner_play_pause: Arc::new(AtomicBool::new(true)),
             top_right_mute: Arc::new(AtomicBool::new(true)),
+            clean_mode_active: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -95,6 +131,9 @@ mod mt_impl {
         // Corner tap state
         last_corner_tap: Option<(Instant, &'static str)>,
         corner_touch_start: Option<(Instant, &'static str)>,
+        // Clean mode touch stream throttling
+        last_clean_emit_at: Instant,
+        last_clean_non_empty: bool,
     }
 
     static TRACKER: OnceLock<Mutex<GestureTracker>> = OnceLock::new();
@@ -113,9 +152,10 @@ mod mt_impl {
             return 0;
         };
 
+        let clean_on = st.flags.clean_mode_active.load(Ordering::Relaxed);
         let middle_on = st.flags.middle_click.load(Ordering::Relaxed);
         let gestures_on = st.flags.gestures_enabled.load(Ordering::Relaxed);
-        if !middle_on && !gestures_on {
+        if !clean_on && !middle_on && !gestures_on {
             return 0;
         }
 
@@ -128,11 +168,45 @@ mod mt_impl {
         // Active touching fingers (state 2..=6 typically represent touching/active)
         let active: Vec<&MtFinger> = fingers.iter().filter(|f| f.state >= 2 && f.state <= 6).collect();
         let count = active.len() as i32;
+        let now = Instant::now();
+
+        // While Clean Mode is active, stream raw trackpad contact positions to the wipe canvas
+        // and suppress all normal trackpad gestures (volume/brightness/middle-click/play-pause).
+        if clean_on {
+            let should_emit = if count > 0 {
+                now.duration_since(st.last_clean_emit_at).as_millis() >= 16
+            } else {
+                st.last_clean_non_empty
+            };
+            if should_emit {
+                st.last_clean_emit_at = now;
+                st.last_clean_non_empty = count > 0;
+                let contacts: Vec<super::CleanTouchContact> = active
+                    .iter()
+                    .map(|f| super::CleanTouchContact {
+                        id: f.identifier,
+                        x: f.normalized.pos.x.clamp(0.0, 1.0),
+                        // MultitouchSupport y=0 is bottom, y=1 is top -> flip to top-down UI coords
+                        y: (1.0 - f.normalized.pos.y).clamp(0.0, 1.0),
+                        size: f.size,
+                        major_axis: f.major_axis,
+                        minor_axis: f.minor_axis,
+                        angle: f.angle,
+                    })
+                    .collect();
+                super::emit_clean_touches(contacts);
+            }
+            st.max_fingers_in_touch = 0;
+            st.three_finger_start = None;
+            st.last_edge_y = None;
+            st.accum_edge_dy = 0.0;
+            st.corner_touch_start = None;
+            return 0;
+        }
+
         if count > st.max_fingers_in_touch {
             st.max_fingers_in_touch = count;
         }
-
-        let now = Instant::now();
 
         // --- 1. Three-Finger Tap -> Middle Click ---
         if middle_on {
@@ -260,6 +334,8 @@ mod mt_impl {
             last_action_at: Instant::now(),
             last_corner_tap: None,
             corner_touch_start: None,
+            last_clean_emit_at: Instant::now(),
+            last_clean_non_empty: false,
         }));
 
         let path = CString::new(

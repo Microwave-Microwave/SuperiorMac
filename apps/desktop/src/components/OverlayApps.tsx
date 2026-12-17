@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { api, formatBytes, isTauriRuntime } from "../api";
+import { CleanModeStudio } from "./CleanModeStudio";
 import type {
   BatteryStatus,
   CommandBarResult,
@@ -505,45 +506,17 @@ export function CursorSpotlightOverlayApp({ initialRadius }: { initialRadius: nu
 }
 
 export function FullscreenCleanModeApp() {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        api.setCleanModeFullscreen(false).catch(() => {});
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
+  const params = new URLSearchParams(window.location.search);
+  const demo = params.get("demo") === "1";
+  const themeParam = params.get("theme");
+  const initialTheme: "light" | "dark" = themeParam === "dark" ? "dark" : "light";
   return (
-    <div
-      style={{
-        width: "100vw",
-        height: "100vh",
-        background: "#000000",
-        color: "#f5f5f7",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 14,
+    <CleanModeStudio
+      demo={demo}
+      initialTheme={initialTheme}
+      onExit={() => {
+        api.setCleanModeFullscreen(false).catch(() => {});
       }}
-    >
-      <Sparkles size={36} color="#0a84ff" />
-      <div style={{ fontSize: 24, fontWeight: 650, letterSpacing: "-0.02em" }}>
-        Keyboard & Display Clean Mode
-      </div>
-      <div style={{ fontSize: 13.5, color: "#8e8e93", maxWidth: 420, textAlign: "center" }}>
-        Safe dark fullscreen wipe surface. Press Esc or click below when you’re done cleaning.
-      </div>
-      <button
-        type="button"
-        className="mac-btn primary"
-        style={{ marginTop: 10 }}
-        onClick={() => api.setCleanModeFullscreen(false)}
-      >
-        Exit Clean Mode (Esc)
-      </button>
-    </div>
+    />
   );
 }

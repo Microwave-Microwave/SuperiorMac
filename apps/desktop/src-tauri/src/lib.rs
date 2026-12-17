@@ -364,6 +364,28 @@ pub fn run() {
             }
             overlays::start_overlay_cursor_loop(app.handle().clone());
 
+            // Wire live OS-level Keyboard & Trackpad Clean Mode hardware event streams
+            {
+                let clean_key_app = app.handle().clone();
+                let clean_key_engine = Arc::clone(&tray_engine);
+                sm_macos::events::set_clean_mode_key_listener(move |ev| {
+                    if ev.unlock_triggered {
+                        clean_key_engine.set_clean_mode(false);
+                        let _ = overlays::set_clean_mode_overlay(&clean_key_app, false);
+                    }
+                    if let Some(w) = clean_key_app.get_webview_window("clean_mode") {
+                        let _ = w.emit("clean_mode:key", &ev);
+                    }
+                });
+
+                let clean_touch_app = app.handle().clone();
+                sm_macos::multitouch::set_clean_mode_touch_listener(move |contacts| {
+                    if let Some(w) = clean_touch_app.get_webview_window("clean_mode") {
+                        let _ = w.emit("clean_mode:touch", &contacts);
+                    }
+                });
+            }
+
             // Native macOS menu bar tray icon with live stats & quick actions
             let show_item = MenuItem::with_id(app, "show", "Open SuperiorMac", true, None::<&str>)?;
             let master_item = MenuItem::with_id(

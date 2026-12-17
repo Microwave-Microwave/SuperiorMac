@@ -1,6 +1,37 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct CleanModeKeyEvent {
+    pub keycode: i64,
+    pub is_up: bool,
+    pub unlock_triggered: bool,
+}
+
+type CleanKeyCallback = Arc<dyn Fn(CleanModeKeyEvent) + Send + Sync>;
+static CLEAN_KEY_LISTENER: OnceLock<Mutex<Option<CleanKeyCallback>>> = OnceLock::new();
+
+/// Registers a callback that receives every intercepted hardware keycode while Clean Mode is active.
+pub fn set_clean_mode_key_listener<F>(cb: F)
+where
+    F: Fn(CleanModeKeyEvent) + Send + Sync + 'static,
+{
+    let lock = CLEAN_KEY_LISTENER.get_or_init(|| Mutex::new(None));
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(cb));
+}
+
+#[cfg(target_os = "macos")]
+fn emit_clean_key(ev: CleanModeKeyEvent) {
+    if let Some(lock) = CLEAN_KEY_LISTENER.get() {
+        if let Ok(guard) = lock.try_lock() {
+            if let Some(cb) = guard.as_ref() {
+                cb(ev);
+            }
+        }
+    }
+}
 
 #[cfg(target_os = "macos")]
 mod cg_ffi {
@@ -35,6 +66,7 @@ mod cg_ffi {
     pub const K_CG_EVENT_RIGHT_MOUSE_DOWN: u32 = 3;
     pub const K_CG_EVENT_KEY_DOWN: u32 = 10;
     pub const K_CG_EVENT_KEY_UP: u32 = 11;
+    pub const K_CG_EVENT_FLAGS_CHANGED: u32 = 12;
     pub const K_CG_EVENT_SCROLL_WHEEL: u32 = 22;
     pub const K_CG_EVENT_OTHER_MOUSE_DOWN: u32 = 25;
     pub const K_CG_EVENT_OTHER_MOUSE_UP: u32 = 26;
@@ -46,10 +78,12 @@ mod cg_ffi {
     pub const K_CG_SCROLL_WHEEL_EVENT_POINT_DELTA_AXIS1: u32 = 96;
     pub const K_CG_HID_EVENT_TAP: u32 = 0;
     pub const K_CG_MOUSE_BUTTON_CENTER: u32 = 2;
-    pub const K_CG_EVENT_FLAG_MASK_COMMAND: u64 = 0x0010_0000;
+    pub const K_CG_EVENT_FLAG_MASK_ALPHA_SHIFT: u64 = 0x0001_0000;
     pub const K_CG_EVENT_FLAG_MASK_SHIFT: u64 = 0x0002_0000;
     pub const K_CG_EVENT_FLAG_MASK_CONTROL: u64 = 0x0004_0000;
     pub const K_CG_EVENT_FLAG_MASK_ALTERNATE: u64 = 0x0008_0000;
+    pub const K_CG_EVENT_FLAG_MASK_COMMAND: u64 = 0x0010_0000;
+    pub const K_CG_EVENT_FLAG_MASK_SECONDARY_FN: u64 = 0x0080_0000;
 
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
@@ -243,6 +277,7 @@ pub struct EventTapFlags {
     pub text_snippets: Arc<AtomicBool>,
     pub smooth_mouse_scroll: Arc<AtomicBool>,
     pub reverse_mouse_scroll: Arc<AtomicBool>,
+    pub clean_mode_lock: Arc<AtomicBool>,
 }
 
 struct TapContext {
@@ -250,6 +285,21 @@ struct TapContext {
     on_key: Box<dyn Fn(i64, Option<char>, bool, bool) + Send + Sync>,
     #[cfg(target_os = "macos")]
     tap_port: std::sync::atomic::AtomicPtr<c_void>,
+    #[cfg(target_os = "macos")]
+    esc_down_since: Mutex<Option<Instant>>,
+}
+
+#[cfg(target_os = "macos")]
+fn modifier_flag_is_down(keycode: i64, flags: u64) -> bool {
+    match keycode {
+        56 | 60 => (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_SHIFT) != 0,
+        59 | 62 => (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_CONTROL) != 0,
+        58 | 61 => (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_ALTERNATE) != 0,
+        55 | 54 => (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_COMMAND) != 0,
+        57 => (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_ALPHA_SHIFT) != 0,
+        63 => (flags & cg_ffi::K_CG_EVENT_FLAG_MASK_SECONDARY_FN) != 0,
+        _ => true,
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -269,6 +319,77 @@ extern "C" fn event_tap_callback(
             unsafe { cg_ffi::CGEventTapEnable(port, true) };
         }
         return event;
+    }
+
+    // --- Keyboard & Trackpad Clean Mode OS-level input lock ---
+    // Swallows all keystrokes, modifiers, scrolling, and right/middle clicks while
+    // forwarding every hardware keycode to the Clean Mode UI. Holding Esc for 1.5s
+    // natively unlocks as a zero-trap failsafe.
+    if ctx.flags.clean_mode_lock.load(Ordering::Relaxed) {
+        if event_type == cg_ffi::K_CG_EVENT_KEY_DOWN || event_type == cg_ffi::K_CG_EVENT_KEY_UP {
+            let is_up = event_type == cg_ffi::K_CG_EVENT_KEY_UP;
+            let keycode = unsafe {
+                cg_ffi::CGEventGetIntegerValueField(event, cg_ffi::K_CG_KEYBOARD_EVENT_KEYCODE)
+            };
+            let is_repeat = unsafe {
+                cg_ffi::CGEventGetIntegerValueField(event, cg_ffi::K_CG_KEYBOARD_EVENT_AUTOREPEAT)
+            } != 0;
+
+            let mut unlock_triggered = false;
+            if keycode == 53 {
+                if let Ok(mut esc_guard) = ctx.esc_down_since.try_lock() {
+                    if is_up {
+                        if let Some(started) = esc_guard.take() {
+                            if started.elapsed().as_millis() >= 1450 {
+                                unlock_triggered = true;
+                            }
+                        }
+                    } else if !is_repeat {
+                        *esc_guard = Some(Instant::now());
+                    } else if let Some(started) = *esc_guard {
+                        if started.elapsed().as_millis() >= 1450 {
+                            *esc_guard = None;
+                            unlock_triggered = true;
+                        }
+                    }
+                }
+            }
+
+            if unlock_triggered {
+                ctx.flags.clean_mode_lock.store(false, Ordering::Relaxed);
+            }
+
+            if !is_repeat || unlock_triggered {
+                emit_clean_key(CleanModeKeyEvent {
+                    keycode,
+                    is_up,
+                    unlock_triggered,
+                });
+            }
+            return std::ptr::null_mut();
+        } else if event_type == cg_ffi::K_CG_EVENT_FLAGS_CHANGED {
+            let keycode = unsafe {
+                cg_ffi::CGEventGetIntegerValueField(event, cg_ffi::K_CG_KEYBOARD_EVENT_KEYCODE)
+            };
+            let flags = unsafe { cg_ffi::CGEventGetFlags(event) };
+            let is_down = modifier_flag_is_down(keycode, flags);
+            emit_clean_key(CleanModeKeyEvent {
+                keycode,
+                is_up: !is_down,
+                unlock_triggered: false,
+            });
+            return std::ptr::null_mut();
+        } else if event_type == cg_ffi::K_CG_EVENT_SCROLL_WHEEL
+            || event_type == cg_ffi::K_CG_EVENT_RIGHT_MOUSE_DOWN
+            || event_type == cg_ffi::K_CG_EVENT_OTHER_MOUSE_DOWN
+            || event_type == cg_ffi::K_CG_EVENT_OTHER_MOUSE_UP
+        {
+            return std::ptr::null_mut();
+        }
+    } else if let Ok(mut esc_guard) = ctx.esc_down_since.try_lock() {
+        if esc_guard.is_some() {
+            *esc_guard = None;
+        }
     }
 
     if event_type == cg_ffi::K_CG_EVENT_KEY_DOWN || event_type == cg_ffi::K_CG_EVENT_KEY_UP {
@@ -373,13 +494,17 @@ where
                 flags,
                 on_key: Box::new(on_key),
                 tap_port: std::sync::atomic::AtomicPtr::new(std::ptr::null_mut()),
+                esc_down_since: Mutex::new(None),
             });
             let ctx_ptr = Box::into_raw(ctx);
             let mask: u64 = (1u64 << cg_ffi::K_CG_EVENT_LEFT_MOUSE_DOWN)
                 | (1u64 << cg_ffi::K_CG_EVENT_RIGHT_MOUSE_DOWN)
                 | (1u64 << cg_ffi::K_CG_EVENT_KEY_DOWN)
                 | (1u64 << cg_ffi::K_CG_EVENT_KEY_UP)
-                | (1u64 << cg_ffi::K_CG_EVENT_SCROLL_WHEEL);
+                | (1u64 << cg_ffi::K_CG_EVENT_FLAGS_CHANGED)
+                | (1u64 << cg_ffi::K_CG_EVENT_SCROLL_WHEEL)
+                | (1u64 << cg_ffi::K_CG_EVENT_OTHER_MOUSE_DOWN)
+                | (1u64 << cg_ffi::K_CG_EVENT_OTHER_MOUSE_UP);
 
             let mut notified_initial = false;
             loop {

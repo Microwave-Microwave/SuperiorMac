@@ -3837,7 +3837,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "sm-charge-helper"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "clap",
@@ -3847,7 +3847,7 @@ dependencies = [
 
 [[package]]
 name = "sm-cli"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "clap",
@@ -3860,7 +3860,7 @@ dependencies = [
 
 [[package]]
 name = "sm-config"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -3870,7 +3870,7 @@ dependencies = [
 
 [[package]]
 name = "sm-macos"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3885,7 +3885,7 @@ dependencies = [
 
 [[package]]
 name = "sm-mcp"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "dirs 6.0.0",
@@ -3897,7 +3897,7 @@ dependencies = [
 
 [[package]]
 name = "sm-modules"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "blake3",
@@ -3919,7 +3919,7 @@ dependencies = [
 
 [[package]]
 name = "sm-storage"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4015,7 +4015,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "superiormac-desktop"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "anyhow",
  "objc2",

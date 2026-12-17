@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { CleanModeStudio } from "./CleanModeStudio";
 import {
   BatteryCharging,
   BatteryFull,
@@ -492,15 +493,6 @@ export function CommandBarModal({
 }
 
 export function CleanModeOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open, onClose]);
-
   if (!open) return null;
 
   return (
@@ -509,23 +501,9 @@ export function CleanModeOverlay({ open, onClose }: { open: boolean; onClose: ()
         position: "fixed",
         inset: 0,
         zIndex: 2000,
-        background: "#000000",
-        color: "#f5f5f7",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 14,
       }}
     >
-      <Sparkles size={32} color="#0a84ff" />
-      <div style={{ fontSize: 22, fontWeight: 600, letterSpacing: "-0.02em" }}>Clean Mode Active</div>
-      <div style={{ fontSize: 13, color: "#8e8e93", maxWidth: 380, textAlign: "center" }}>
-        Safe dark screen for wiping your MacBook display and keyboard cleanly without accidental clicks.
-      </div>
-      <button type="button" className="mac-btn primary" style={{ marginTop: 8 }} onClick={onClose}>
-        Exit Clean Mode (Esc)
-      </button>
+      <CleanModeStudio onExit={onClose} />
     </div>
   );
 }

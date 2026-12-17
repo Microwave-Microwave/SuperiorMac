@@ -84,8 +84,17 @@ pub fn set_file_shelf_visible(app: AppHandle, visible: bool) -> Result<bool, Str
 }
 
 #[tauri::command]
-pub fn set_clean_mode_fullscreen(app: AppHandle, active: bool) -> Result<bool, String> {
-    crate::overlays::set_clean_mode_overlay(&app, active)
+pub fn set_clean_mode_fullscreen(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    active: bool,
+) -> Result<bool, String> {
+    state.engine.set_clean_mode(active);
+    let res = crate::overlays::set_clean_mode_overlay(&app, active);
+    if res.is_err() && active {
+        state.engine.set_clean_mode(false);
+    }
+    res
 }
 
 #[tauri::command]

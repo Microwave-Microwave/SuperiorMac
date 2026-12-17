@@ -495,5 +495,6 @@ pub fn set_clean_mode_overlay(app: &AppHandle, active: bool) -> Result<bool, Str
     let _ = window.set_focus();
     #[cfg(target_os = "macos")]
     order_front_macos(&window);
+    let _ = window.emit("clean_mode:session_start", true);
     Ok(true)
 }
